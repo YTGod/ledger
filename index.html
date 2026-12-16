@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="記帳">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#245A7A">
+<title>記帳</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css" crossorigin>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<div id="shell">
+  <header id="top"><span id="stat"></span><button class="btn ico" data-act="settings" aria-label="設定" style="border:0;background:none"><i class="ph ph-gear"></i></button></header>
+  <div id="bars"></div>
+  <main id="app"></main>
+  <div id="toast"></div>
+  <nav id="tabs"></nav>
+</div>
+<div id="sheetbg"><div id="sheet"></div></div>
+<script src="./app.js"></script>
+<script src="./dash.js"></script>
+<script>boot()</script>
+</body>
+</html>
