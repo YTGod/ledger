@@ -137,6 +137,7 @@ async function pull(){
     const srv=JSON.parse(r.state);
     if(isDirty()){mergeFrom(srv);persist();markSynced();render();push()}
     else{S=srv;ensureS();touch();if(migrate())save();else persist();markSynced();setStat('ok');render()}
+    checkNotices();
   }catch(e){syncErr(e,pull)}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hasApi()&&!pushing){isDirty()?push():pull()}});
@@ -219,7 +220,7 @@ function summary(){
   }
   const reg=sumA(life(curM).filter(isReg));
   const d=new Date(),dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(),left=dim-d.getDate()+1;
-  return {spentToday,can:limit==null?null:(limit-reg)/left,est};
+  return {spentToday,can:limit==null?null:(limit-reg)/left,est,limit,reg,left};
 }
 function vHome(){
   const sm=summary(),lg=ledger();
@@ -439,8 +440,10 @@ function render(){
   app.innerHTML={home:vHome,list:vList,accounts:vAccounts,dash:vDash}[tab]();
   app.scrollTop=keep;
   g('tabs').innerHTML=[['home','lightning','快捷'],['list','list-bullets','明細'],['accounts','bank','帳戶'],['dash','chart-bar','儀表板']].map(([k,i,l])=>`<button class="${tab===k?'on':''}" data-act="tab" data-v="${k}">${ic(i)}<span>${l}</span></button>`).join('');
+  const tb=g('topbell');if(tb)tb.innerHTML=tab==='home'?bellHtml():'';
   showBars();
 }
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('g[data-act]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
 
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el)return;
@@ -502,11 +505,13 @@ document.addEventListener('click',e=>{
   else if(a==='setopen'){const ac=S.accounts.find(x=>x.id===id);askNumber(ac.name+' 的起始金額',ac.open||0,n=>{ac.open=n;save();render()})}
   else if(a==='budget')budgetSheet();
   else if(a==='bsave'){const q=i=>Number(g(i).value)||0;BC.forEach(c=>S.budget.cats[c]=q('b_'+c));S.budget.fund=q('b_fund');if(!S.budget.since)S.budget.since=today().slice(0,7);save();closeSheet();render()}
-  else if(a==='dtab'){dtab=v;dd={cat:'',sub:''};render()}
-  else if(a==='dcat'){dd={cat:v,sub:''};render()}
-  else if(a==='dsub'){dd.sub=v;render()}
-  else if(a==='dback'){if(dd.sub)dd.sub='';else dd.cat='';render()}
-  else if(a==='dmset'){dm=v;render();g('app').scrollTop=0}
+  else if(a==='dx'){dx=dx===v?'':v;dxAll=false;render()}
+  else if(a==='dmore'){dxAll=!dxAll;render()}
+  else if(a==='dtrend'){tsel=v;render()}
+  else if(a==='dmset'){dm=v;dx='';dxAll=false;render();g('app').scrollTop=0}
+  else if(a==='bell')noticeSheet();
+  else if(a==='bnx')bnHide();
+  else if(a==='bnopen'){bnQ=[];bnHide();noticeSheet()}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
@@ -523,7 +528,7 @@ async function loadDemo(){
     if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json();
     S=defaults();S.accounts.forEach(a=>{if(d.open&&d.open[a.id]!=null)a.open=d.open[a.id]});
-    S.txs=d.txs||[];ensureS();migrate();touch();persist();render();
+    S.txs=d.txs||[];ensureS();migrate();touch();persist();render();checkNotices();
   }catch(e){window._demoErr='找不到示範資料 dev-data.json（這個檔案只在你的電腦上）';showBars()}
 }
 function registerSW(){
@@ -536,7 +541,7 @@ function registerSW(){
   navigator.serviceWorker.register('./sw.js').then(r=>{window._swReg=r}).catch(e=>console.error('SW 註冊失敗',e));
 }
 function boot(){
-  render();registerSW();
+  render();registerSW();checkNotices();
   const q=QUICK&&S.presets.find(x=>x.name===QUICK);if(q)quickSheet(q);
   if(DEMO){if(freshState||!S.txs.length)loadDemo();return}
   if(!hasApi()){if(!cfg.skip&&!q)settingsSheet();return}
