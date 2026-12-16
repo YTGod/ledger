@@ -98,7 +98,7 @@ function trendHtml(OK,curM){
   if(!D.some(Boolean))return `<div class="card"><div class="sec-t">收支走勢</div><div class="mute">還沒有紀錄</div></div>`;
   const mx=Math.max(1,...D.filter(Boolean).map(d=>Math.max(d.sp,d.inc)))/10000;
   const st=[.5,1,2,5,10,20,50,100].find(s=>mx/s<=5)||200,top=Math.ceil(mx/st)*st;
-  const W=340,H=214,L0=38,R0=8,yT=22,y0=170,sw=(W-L0-R0)/12,bw=12;
+  const W=340,H=166,L0=38,R0=8,yT=18,y0=126,sw=(W-L0-R0)/12,bw=12;
   const y=v=>y0-(v/10000)/top*(y0-yT),cx=i=>L0+sw*i+sw/2;
   let s=`<svg viewBox="0 0 ${W} ${H}" class="cht" role="img" aria-label="近 12 個月收支走勢，長條是花費，折線是收入">`;
   s+=`<text x="2" y="11" class="ax">金額（萬元）</text>`;
@@ -126,9 +126,9 @@ function trendHtml(OK,curM){
   const net=cd?cd.inc-cd.sp:0;
   const read=sd?`<div class="rd"><b>${ymLabel(sel)}</b><span>收入 <b class="amt" style="color:var(--in)">${money(sd.inc)}</b></span><span>花費 <b class="amt">${money(sd.sp)}</b></span><span>${sd.inc>=sd.sp?'存下':'超支'} <b class="amt">${money(Math.abs(sd.inc-sd.sp))}</b></span></div>`:`<div class="rd"><b>${ymLabel(sel)}</b><span class="mute">沒有紀錄</span></div>`;
   const tbl=`<details class="tbl"><summary>用表格看數字</summary><table><tr><th>月份</th><th>收入</th><th>花費</th><th>差額</th></tr>${D.map((d,i)=>d?`<tr><td>${ymLabel(ms[i])}</td><td>${money(d.inc)}</td><td>${money(d.sp)}</td><td>${d.inc-d.sp<0?'−':'+'}${money(Math.abs(d.inc-d.sp)).replace('−','')}</td></tr>`:'').join('')}</table></details>`;
-  return `<div class="card"><div class="sec-t">收支走勢</div><div class="sec-s">近 12 個月，長條是花費，折線是收入，單位萬元</div>
-  <div class="lgd"><span><i class="lk bar"></i>花費</span><span><i class="lk line"></i>收入</span></div>${s}${read}
-  <div class="cap ${net>=0?'ok':'bad'}">${net>=0?'本月存下 '+money(net):'本月超支 '+money(-net)}<span class="mute">（本月至今，收入減花費）</span></div>${tbl}</div>`;
+  return `<div class="card"><div class="sec-t">收支走勢</div>
+  <div class="lgd"><span><i class="lk bar"></i>花費</span><span><i class="lk line"></i>收入</span><span class="mute">近 12 個月</span></div>${s}${read}
+  ${sel===curM?'':`<div class="cap ${net>=0?'ok':'bad'}">${net>=0?'本月存下 '+money(net):'本月超支 '+money(-net)}<span class="mute">（本月至今）</span></div>`}${tbl}</div>`;
 }
 function todayHtml(){
   const sm=summary(),hasLim=sm.limit!=null,over=sm.can!=null&&sm.can<0;
@@ -254,7 +254,6 @@ function vDash(){
     ${week}${estM?`<div class="sr"><span>其中估計值</span><b class="amt">≈${money(estM)}</b></div>`:''}
     <div class="sub-h">${Y}年${M}月最大的 5 筆，點進去可修改</div>${top.map(t=>txRow(t,{date:true})).join('')||'<div class="mute">沒有紀錄</div>'}
     <div class="mute" style="margin-top:8px">轉帳與餘額調整不計入花費，墊款與投資也不算。</div></div>`;
-  return `<div class="dhead"><div class="row sp" style="flex-wrap:nowrap"><h1 style="margin:0">儀表板</h1><div class="row" style="flex-wrap:nowrap;gap:6px">${bellHtml()}<button class="btn" data-act="budget">${ic('sliders-horizontal')} ${hasB?'修改預算':'設定預算'}</button></div></div>
-  <div class="mnav"><button class="btn ico" data-act="dmset" data-v="${shiftM(dm,-1)}" aria-label="上個月">${ic('caret-left')}</button><b>${Y}年${M}月</b><button class="btn ico" data-act="dmset" data-v="${shiftM(dm,1)}" aria-label="下個月"${dm>=curM?' disabled':''}>${ic('caret-right')}</button></div></div>
-  ${trendHtml(OK,curM)}${todayHtml()}${budgetHtml(L,hasB,Bd)}${shareHtml(L)}${compareHtml(OK,curM,L)}${more}`;
+  return `<div class="dhead"><div class="row sp" style="flex-wrap:nowrap"><div class="mnav"><button class="btn ico" data-act="dmset" data-v="${shiftM(dm,-1)}" aria-label="上個月">${ic('caret-left')}</button><b>${Y}年${M}月</b><button class="btn ico" data-act="dmset" data-v="${shiftM(dm,1)}" aria-label="下個月"${dm>=curM?' disabled':''}>${ic('caret-right')}</button></div><div class="row" style="flex-wrap:nowrap;gap:6px">${bellHtml()}<button class="btn" data-act="budget">${ic('sliders-horizontal')} 預算</button></div></div></div>
+  <div class="dash">${trendHtml(OK,curM)}${todayHtml()}${budgetHtml(L,hasB,Bd)}${shareHtml(L)}${compareHtml(OK,curM,L)}${more}</div>`;
 }

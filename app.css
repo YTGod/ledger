@@ -179,3 +179,13 @@ summary{cursor:pointer;min-height:32px}
 .bn .x{background:none;border:0;color:#fff;width:44px;height:44px;flex:none}
 @keyframes bnin{from{transform:translateY(-130%);opacity:0}to{transform:none;opacity:1}}
 .pr.st .mute{font-weight:400}
+
+/* 115.12.16.02 收緊儀表板，讓「今日可花」在第一屏看得到 */
+.dash .card{padding:9px 12px;margin:6px 0}
+.dash .rd{padding:4px 2px 0;margin-top:2px}
+.dash .cap{font-size:16px;margin-top:2px}
+.dash .tbl summary{min-height:36px}
+.dash .tcard .big2{font-size:36px;line-height:1.1;margin:0}
+.dhead{padding:4px 14px 2px;margin-bottom:2px}
+.dhead .mnav b{font-size:16px;min-width:96px}
+.dhead .btn{white-space:nowrap}
