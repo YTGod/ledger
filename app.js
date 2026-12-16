@@ -225,12 +225,13 @@ function summary(){
 function vHome(){
   const sm=summary(),lg=ledger();
   const rec=lg.list.slice(-20).reverse().map(t=>txRow(t,{date:true})).join('')||'<div class="card mute">還沒有紀錄，按下面的快捷鍵或「記一筆」開始</div>';
-  const pb=S.presets.map(p=>`<button class="pbtn" data-act="quick" data-id="${esc(p.id)}" style="background:${esc(p.color)}">${esc(p.name)}<small>${esc(acct(p.from))}</small></button>`).join('')||'<div class="mute" style="grid-row:1/3">還沒有快捷鍵，點右上「管理」新增</div>';
+  const pb=S.presets.map(p=>`<button class="pbtn" data-act="quick" data-id="${esc(p.id)}" style="background:${esc(p.color)}">${esc(p.name)}<small>${esc(acct(p.from))}</small></button>`).join('')||'<div class="mute">還沒有快捷鍵，點右上「管理」新增</div>';
+  const n=S.presets.length,pc=n<=4?Math.max(n,1):Math.min(4,Math.ceil(n/2)); // ≤4 個排成一列；5–8 個平均分兩列；再多就每列 4 個
   return `<div class="home"><div class="sum"><div><div class="mute">今天已花</div><div class="v">${money(sm.spentToday)}</div></div>
   <div><div class="mute">今日可花${sm.est?'（月平均估算）':''}</div><div class="v${sm.can!=null&&sm.can<0?' over':''}">${sm.can==null?'未設定':money(sm.can)}</div></div></div>
   <div class="recent-h">最近</div><div class="recent">${rec}</div>
   <div class="dock"><div class="dock-h"><span class="mute">快捷鍵，長按可編輯</span><button class="btn sm" data-act="manage">${ic('sliders-horizontal')} 管理</button></div>
-  <div class="pgrid" id="pgrid">${pb}</div>
+  <div class="pgrid" id="pgrid" style="grid-template-columns:repeat(${pc},1fr)">${pb}</div>
   <div class="acts"><button class="btn pri main" data-act="entry">${ic('pencil-simple')} 記一筆</button><button class="btn" data-act="transfer">${ic('swap')} 轉帳</button><button class="btn" data-act="income">${ic('plus')} 收入</button></div></div></div>`;
 }
 let Q1=null;
@@ -293,7 +294,8 @@ document.addEventListener('keydown',e=>{
 /* ---------- 快捷鍵管理 ---------- */
 function manageSheet(){
   openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">管理快捷鍵</b><button class="btn sm" data-act="close">完成</button></div>
-  <div style="margin-top:6px">${S.presets.map((p,i)=>`<div class="prow"><span class="c" style="background:${esc(p.color)}"></span><div class="n"><b>${esc(p.name)}</b><div class="mute">${esc(acct(p.from))}，${esc(p.cat)}${p.sub?'／'+esc(p.sub):''}${p.note?'，'+esc(p.note):''}</div></div>
+  <div class="mute" style="font-size:13px">按住左邊把手上下拖動調整順序，首頁由左到右、由上到下照這個順序排</div>
+  <div id="plist" style="margin-top:6px">${S.presets.map((p,i)=>`<div class="prow" data-id="${esc(p.id)}"><button class="grip" aria-label="按住拖動排序">${ic('dots-six-vertical')}</button><span class="c" style="background:${esc(p.color)}"></span><div class="n"><b>${esc(p.name)}</b><div class="mute">${esc(acct(p.from))}，${esc(p.cat)}${p.sub?'／'+esc(p.sub):''}${p.note?'，'+esc(p.note):''}</div></div>
   <button class="btn ico" data-act="pup" data-id="${esc(p.id)}" aria-label="上移"${i===0?' disabled':''}>${ic('arrow-up')}</button><button class="btn ico" data-act="pdn" data-id="${esc(p.id)}" aria-label="下移"${i===S.presets.length-1?' disabled':''}>${ic('arrow-down')}</button><button class="btn ico" data-act="pedit" data-id="${esc(p.id)}" aria-label="編輯">${ic('pencil-simple')}</button></div>`).join('')||'<div class="mute">還沒有快捷鍵</div>'}</div>
   <button class="btn" style="width:100%;margin-top:14px" data-act="pnew">${ic('plus')} 新增快捷鍵</button>`);
 }
@@ -325,6 +327,31 @@ document.addEventListener('pointerdown',e=>{
 });
 ['pointerup','pointercancel','pointerleave','scroll'].forEach(ev=>document.addEventListener(ev,()=>clearTimeout(lpT),true));
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.pbtn'))e.preventDefault()});
+
+let pdrag=null;
+document.addEventListener('pointerdown',e=>{
+  const h=e.target.closest&&e.target.closest('#plist .grip');if(!h||pdrag)return;
+  e.preventDefault();const row=h.closest('.prow');
+  try{h.setPointerCapture(e.pointerId)}catch(er){}
+  row.classList.add('pdragging');pdrag={row};if(navigator.vibrate)navigator.vibrate(10);
+});
+document.addEventListener('pointermove',e=>{
+  if(!pdrag)return;const row=pdrag.row,list=row.parentNode;
+  const others=[...list.querySelectorAll('.prow')].filter(x=>x!==row);
+  const before=others.find(x=>{const b=x.getBoundingClientRect();return e.clientY<b.top+b.height/2});
+  if(before){if(row.nextElementSibling!==before)list.insertBefore(row,before)}else if(list.lastElementChild!==row)list.appendChild(row);
+});
+function pdragEnd(ok){
+  if(!pdrag)return;const row=pdrag.row;pdrag=null;row.classList.remove('pdragging');
+  if(ok){
+    const m=new Map(S.presets.map(p=>[p.id,p]));
+    const n=[...row.parentNode.querySelectorAll('.prow')].map(x=>m.get(x.dataset.id)).filter(Boolean);
+    if(n.length===S.presets.length&&n.some((p,i)=>p!==S.presets[i])){S.presets=n;save();render()}
+  }
+  manageSheet();
+}
+document.addEventListener('pointerup',()=>pdragEnd(true));
+document.addEventListener('pointercancel',()=>pdragEnd(false));
 
 /* ---------- 記一筆、轉帳、收入 ---------- */
 function entrySheet(t,type){
