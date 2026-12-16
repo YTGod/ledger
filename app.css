@@ -189,3 +189,26 @@ summary{cursor:pointer;min-height:32px}
 .dhead{padding:4px 14px 2px;margin-bottom:2px}
 .dhead .mnav b{font-size:16px;min-width:96px}
 .dhead .btn{white-space:nowrap}
+
+/* 115.12.16.03 帳戶頁 */
+.grp{padding:8px 12px 4px}
+.gh{min-height:44px}
+.gh .amt{font-size:18px}
+.inf{width:44px;min-height:44px;border:0;background:transparent;color:var(--mute);padding:0}
+.inf .ph{font-size:20px}
+.gl{min-height:8px}
+.arow{display:flex;align-items:center;gap:6px;min-height:56px;border-top:1px solid var(--line);background:var(--card)}
+.arow[data-act=aopen]{cursor:pointer}
+.arow .an{flex:1;min-width:0}
+.arow .an .mute{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arow .amt{font-size:17px}
+.grip{flex:none;width:44px;height:44px;border:0;background:transparent;color:var(--mute);touch-action:none;display:flex;align-items:center;justify-content:center;cursor:grab;border-radius:var(--r-btn);-webkit-user-select:none;user-select:none}
+.grip .ph{font-size:22px}
+.sm2{width:44px;flex:none}
+.arow.dragging{z-index:30;border:1px solid var(--line);border-radius:var(--r-card);padding:0 4px 0 10px;box-shadow:0 8px 22px rgba(30,38,48,.22);opacity:.97;pointer-events:none}
+.aph{border-top:1px solid var(--line);background:var(--acc2);border-radius:var(--r-btn);margin:2px 0}
+.aempty{padding:10px 2px;border-top:1px solid var(--line)}
+.gl:has(.arow) .aempty,.gl:has(.aph) .aempty{display:none}
+.cht .ln2{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}
+.cht .pt2{fill:var(--acc);stroke:var(--card);stroke-width:2}
+#acht{touch-action:pan-y}

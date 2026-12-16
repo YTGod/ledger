@@ -189,10 +189,10 @@ const shiftM=(m,n)=>{let y=+m.slice(0,4),k=+m.slice(5)-1+n;y+=Math.floor(k/12);k
 /* ---------- 交易列 ---------- */
 function txRow(t,o){
   o=(o&&typeof o==='object')?o:{};
-  const b=ledger().bal[t.id];
+  const b=o.bal!=null?{v:o.bal}:ledger().bal[t.id];
   let sign,cls;
   if(t.type==='income'){sign='+';cls='pos'}
-  else if(t.type==='transfer'){sign='⇄ ';cls='xfer'}
+  else if(t.type==='transfer'){sign=o.acc?(t.to===o.acc?'⇄ +':'⇄ −'):'⇄ ';cls='xfer'}
   else if(t.type==='adjust'){sign=t.amount>=0?'+':'−';cls=t.amount>=0?'pos':'neg'}
   else{sign='−';cls='neg'}
   const title=t.note||(t.type==='transfer'?'轉帳':t.type==='adjust'?'餘額調整':t.cat);
@@ -450,7 +450,7 @@ document.addEventListener('click',e=>{
   const a=el.dataset.act,id=el.dataset.id,v=el.dataset.v;
   if(el.classList.contains('pbtn')&&lpFired){lpFired=false;return}
   const tx=()=>S.txs.find(t=>t.id===id);
-  if(a==='tab'){tab=v;render();g('app').scrollTop=0}
+  if(a==='tab'){if(v==='accounts'&&tab==='accounts')accSel=null;tab=v;render();g('app').scrollTop=0}
   else if(a==='close')closeSheet();
   else if(a==='k')qkey(v);
   else if(a==='quick')quickSheet(S.presets.find(p=>p.id===id));

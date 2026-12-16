@@ -1,16 +1,196 @@
 /* 儀表板與帳戶頁：由 06 版搬來，先套新配色（下一期才重設計）。 */
-function vAccounts(){
-  const b=balances(),liq=['cash','taishin','jko','esun','ctbc','dep'].reduce((s,k)=>s+(b[k]||0),0),net=liq+(b.card||0)+(b.owe||0),usable=net-(b.dep||0);
-  return `<h1>帳戶</h1>
-  <div class="card"><div class="mute">可動用資金（不含存款，已扣信用卡與欠款）</div><div class="amt" style="font-size:32px">${money(usable)}</div>
-  <div class="row sp" style="margin-top:6px"><span class="mute">流動資金 ${money(liq)}</span><span class="mute">淨資產 ${money(net)}</span></div>
-  <div class="row sp"><span class="mute">信用卡待繳 ${money(Math.max(0,-(b.card||0)))}</span><span class="mute">欠人 ${money(Math.max(0,-(b.owe||0)))}</span></div>
-  <div class="mute">應收款 ${money(b.recv||0)}（不確定能收回，未計入）· 證券 ${money(b.sec||0)}（只算現金進出）</div></div>
-  ${S.accounts.map(a=>`<div class="card row sp"><div><b>${esc(a.name)}</b><div class="mute">起始 ${money(a.open||0)}</div></div><div class="row"><span class="amt" style="font-size:18px">${money(b[a.id])}</span>${a.id==='cash'?'<button class="btn sm" data-act="wallet">對錢包</button>':''}<button class="btn sm" data-act="setopen" data-id="${a.id}">改起始</button></div></div>`).join('')}
-  <button class="btn" style="margin-top:8px" data-act="transfer">${ic('swap')} 領現金、街口儲值、互轉</button>
-  <div class="mute" style="margin-top:8px">餘額 = 起始金額 ± 已確認紀錄。轉帳只在兩個帳戶間搬錢，不算花費。起始金額請輸入記帳開始那天各帳戶的實際餘額，之後對帳時差多少一目了然。</div>
-  <div class="mute" style="margin-top:8px">信用卡餘額為負代表還沒還的金額。證券只算現金進出，不是市值。</div>`;
+/* 帳戶頁（115.12.16.03 重做）：三塊分組、拖動排序、帳戶明細與走勢。
+   定義：淨資產 = 所有「計入」帳戶餘額加總（含存款、扣信用卡與欠錢；證券與欠我錢有 na 標記，不計入）。
+         可動用資金 = 淨資產 − 「存著的錢」小計（跟著分組走；預設分組下等於舊算法的淨資產 − 存款）。 */
+const GRPS=['spend','save','debt'];
+const GNAME={spend:'能花的錢',save:'存著的錢',debt:'欠與被欠'};
+const GDEF={cash:'spend',taishin:'spend',jko:'spend',esun:'spend',ctbc:'spend',dep:'save',sec:'save',card:'debt',owe:'debt',recv:'debt'};
+const grpOf=a=>GRPS.includes(a.grp)?a.grp:(GDEF[a.id]||'spend');
+let accSel=null,adm=today().slice(0,7),accEdit=false;
+function accTotals(){
+  const b=balances(),cnt=a=>!a.na;
+  const net=S.accounts.filter(cnt).reduce((s,a)=>s+(b[a.id]||0),0);
+  const sub={};GRPS.forEach(k=>sub[k]=S.accounts.filter(a=>grpOf(a)===k&&cnt(a)).reduce((s,a)=>s+(b[a.id]||0),0));
+  return {b,net,usable:net-sub.save,sub};
 }
+function accSubText(a,b){
+  if(a.id==='card')return '待繳 '+money(Math.max(0,-(b[a.id]||0)));
+  if(a.id==='sec')return '只算現金進出，不是市值';
+  if(a.id==='recv')return '不確定能收回，未計入';
+  if(a.id==='owe')return '我欠人，已從可動用資金扣除';
+  return '起始 '+money(a.open||0);
+}
+function accRow(a,b,gi,n,ix){
+  const edit=accEdit;
+  return `<div class="arow" data-id="${esc(a.id)}"${edit?'':` data-act="aopen"`}${edit?'':' role="button" tabindex="0"'}><div class="an"><b>${esc(a.name)}</b><div class="mute">${esc(accSubText(a,b))}</div></div><span class="amt">${money(b[a.id]||0)}</span>${edit?`<button class="btn ico sm2" data-act="aup" data-id="${esc(a.id)}" aria-label="上移 ${esc(a.name)}"${gi===0&&ix===0?' disabled':''}>${ic('arrow-up')}</button><button class="btn ico sm2" data-act="adn" data-id="${esc(a.id)}" aria-label="下移 ${esc(a.name)}"${gi===2&&ix===n-1?' disabled':''}>${ic('arrow-down')}</button>`:''}<button class="grip" data-act="agrip" aria-label="拖動排序 ${esc(a.name)}">${ic('dots-six-vertical')}</button></div>`;
+}
+function vAccounts(){
+  if(accSel&&S.accounts.some(a=>a.id===accSel))return vAcctDetail(accSel);
+  accSel=null;
+  const T=accTotals(),b=T.b;
+  const cards=GRPS.map((k,gi)=>{
+    const list=S.accounts.filter(a=>grpOf(a)===k);
+    return `<div class="card grp" data-grp="${k}"><div class="row sp gh"><span class="row" style="gap:0;flex-wrap:nowrap"><b>${GNAME[k]}</b><button class="btn ico inf" data-act="ainfo" data-v="${k}" aria-label="說明：${GNAME[k]}">${ic('info')}</button></span><b class="amt">${money(T.sub[k])}</b></div><div class="gl">${list.map((a,i)=>accRow(a,b,gi,list.length,i)).join('')}<div class="aempty mute">沒有帳戶，可拖到這裡</div></div></div>`;
+  }).join('');
+  return `<div class="row sp" style="flex-wrap:nowrap"><h1 style="margin-bottom:4px">帳戶</h1><button class="btn sm" data-act="aedit">${ic(accEdit?'check':'arrows-down-up')} ${accEdit?'完成':'編輯排序'}</button></div>
+  <div class="card"><div class="mute">可動用資金</div><div class="amt" style="font-size:32px">${money(T.usable)}</div>
+  <div class="row" style="gap:0;flex-wrap:nowrap"><span class="mute">淨資產 ${money(T.net)}</span><button class="btn ico inf" data-act="ainfo" data-v="net" aria-label="說明：淨資產">${ic('info')}</button></div></div>
+  ${cards}
+  <button class="btn" style="margin-top:8px;width:100%" data-act="transfer">${ic('swap')} 領現金、街口儲值、互轉</button>`;
+}
+const ACC_INFO={
+  net:['淨資產與可動用資金','淨資產是所有帳戶加總：含存款，扣掉信用卡待繳與欠別人的錢，不含欠我錢和證券。可動用資金是淨資產再扣掉「存著的錢」那一塊，也就是現在真正能花的錢。'],
+  spend:['能花的錢','現金、銀行與儲值帳戶。餘額是起始金額加上收入、減掉支出。轉帳只是在帳戶間搬錢，不算花費。起始金額請填記帳開始那天的實際餘額，之後對帳時差多少一目了然。'],
+  save:['存著的錢','這一塊不算在可動用資金裡，但算在淨資產。證券只算現金進出（買進記為流出，賣出記為流入），不是市值，所以不計入淨資產。'],
+  debt:['欠與被欠','信用卡餘額為負，代表還沒還的金額（待繳），會從可動用資金扣掉。欠錢是你欠別人的，同樣為負並已扣除。欠我錢是別人欠你的，不確定能收回，所以不計入。']
+};
+function accInfoSheet(k){const x=ACC_INFO[k];openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${x[0]}</b><button class="btn sm" data-act="close">關閉</button></div><p style="margin:10px 0 4px;line-height:1.6">${x[1]}</p>`)}
+
+/* ----- 排序 ----- */
+function accOrder(){const o={spend:[],save:[],debt:[]};S.accounts.forEach(a=>o[grpOf(a)].push(a.id));return o}
+function accApply(o){
+  const seen=new Set(),out=[];
+  GRPS.forEach(k=>o[k].forEach(id=>{const a=S.accounts.find(x=>x.id===id);if(a&&!seen.has(id)){seen.add(id);a.grp=k;out.push(a)}}));
+  S.accounts.forEach(a=>{if(!seen.has(a.id))out.push(a)});
+  S.accounts=out;save();render();
+}
+function accMove(id,dir){
+  const o=accOrder(),k=GRPS.find(x=>o[x].includes(id)),i=o[k].indexOf(id),gi=GRPS.indexOf(k),L=o[k];
+  if(dir<0){if(i>0)[L[i-1],L[i]]=[L[i],L[i-1]];else if(gi>0){L.splice(i,1);o[GRPS[gi-1]].push(id)}else return}
+  else{if(i<L.length-1)[L[i+1],L[i]]=[L[i],L[i+1]];else if(gi<2){L.splice(i,1);o[GRPS[gi+1]].unshift(id)}else return}
+  accApply(o);
+}
+let drag=null;
+function dragUpdate(){
+  if(!drag)return;
+  const {row,ph}=drag,app=g('app'),ar=app.getBoundingClientRect(),y=drag.y;
+  if(y<ar.top+56)app.scrollTop-=10;else if(y>ar.bottom-56)app.scrollTop+=10;
+  row.style.top=(drag.top+y-drag.y0)+'px';
+  const rr=row.getBoundingClientRect(),cy=rr.top+rr.height/2;
+  const cards=[...document.querySelectorAll('.grp')];let best=null,bd=1e9;
+  cards.forEach(c=>{const r=c.getBoundingClientRect(),d=cy<r.top?r.top-cy:cy>r.bottom?cy-r.bottom:0;if(d<bd){bd=d;best=c}});
+  const gl=best.querySelector('.gl'),rows=[...gl.querySelectorAll('.arow:not(.dragging)')];
+  const next=rows.find(r=>{const q=r.getBoundingClientRect();return q.top+q.height/2>cy});
+  const want=next||gl.querySelector('.aempty');
+  if(ph.nextSibling!==want||ph.parentNode!==gl)gl.insertBefore(ph,want);
+}
+function dragEnd(ok){
+  if(!drag)return;const d=drag;drag=null;clearInterval(d.tm);
+  if(!ok){render();return}
+  const o={spend:[],save:[],debt:[]};
+  document.querySelectorAll('.grp').forEach(c=>[...c.querySelectorAll('.gl>*')].forEach(el=>{
+    if(el.classList.contains('aph'))o[c.dataset.grp].push(d.row.dataset.id);
+    else if(el.classList.contains('arow')&&!el.classList.contains('dragging'))o[c.dataset.grp].push(el.dataset.id);
+  }));
+  accApply(o);
+}
+document.addEventListener('pointerdown',e=>{
+  const h=e.target.closest&&e.target.closest('.grip');if(!h||drag)return;
+  const row=h.closest('.arow');if(!row)return;
+  e.preventDefault();
+  const r=row.getBoundingClientRect(),ph=document.createElement('div');
+  ph.className='aph';ph.style.height=r.height+'px';row.parentNode.insertBefore(ph,row);
+  row.classList.add('dragging');row.style.cssText=`position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px`;
+  try{h.setPointerCapture(e.pointerId)}catch(er){}
+  drag={row,ph,y0:e.clientY,y:e.clientY,top:r.top,tm:setInterval(dragUpdate,40)};
+  if(navigator.vibrate)navigator.vibrate(10);
+});
+document.addEventListener('pointermove',e=>{if(drag){drag.y=e.clientY;dragUpdate()}});
+document.addEventListener('pointerup',e=>{if(drag){drag.y=e.clientY;dragUpdate();dragEnd(true)}});
+document.addEventListener('pointercancel',()=>dragEnd(false));
+
+/* ----- 帳戶明細 ----- */
+function accDelta(t,id){
+  if(t.type==='expense')return t.from===id?-t.amount:null;
+  if(t.type==='income')return t.to===id?t.amount:null;
+  if(t.type==='transfer')return t.from===id?-t.amount:t.to===id?t.amount:null;
+  if(t.type==='adjust')return t.from===id?t.amount:null;
+  return null;
+}
+function accWalk(id){
+  const a=S.accounts.find(x=>x.id===id);let run=a.open||0;const rows=[];
+  ledger().list.forEach(t=>{const d=accDelta(t,id);if(d==null)return;run+=d;rows.push({t,d,after:run})});
+  return {rows,open:a.open||0,end:run};
+}
+function accSeries(w,n){
+  const start=addDays(-(n-1)),out=[];let v=w.open,i=0;
+  while(i<w.rows.length&&w.rows[i].t.date<start){v=w.rows[i].after;i++}
+  for(let k=0;k<n;k++){
+    const d=addDays(-(n-1)+k);
+    while(i<w.rows.length&&w.rows[i].t.date<=d){v=w.rows[i].after;i++}
+    out.push({d,v});
+  }
+  return out;
+}
+function axFmt(v){
+  const s=v<0?'−':'',a=Math.abs(v);
+  if(a>=10000)return s+(Math.round(a/1000)/10).toString().replace(/\.0$/,'')+'萬';
+  return s+Math.round(a).toLocaleString('en-US');
+}
+function niceTicks(lo,hi){
+  if(hi-lo<1){hi=lo+100}
+  const raw=(hi-lo)/3,p=Math.pow(10,Math.floor(Math.log10(raw)));
+  const step=[1,2,2.5,5,10].map(m=>m*p).find(s=>s>=raw);
+  const a=Math.floor(lo/step)*step,b=Math.ceil(hi/step)*step,t=[];
+  for(let v=a;v<=b+step/1000;v+=step)t.push(Math.round(v*100)/100);
+  return t;
+}
+let _ser=null;
+function accChart(ser){
+  _ser=ser;
+  const W=340,H=190,L=46,R=14,T=14,B=26,n=ser.length;
+  const vals=ser.map(p=>p.v),tk=niceTicks(Math.min(...vals),Math.max(...vals));
+  const lo=tk[0],hi=tk[tk.length-1];
+  const X=i=>L+(W-L-R)*i/(n-1),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  let path='';ser.forEach((p,i)=>{path+=(i?`H${X(i).toFixed(1)}V${Y(p.v).toFixed(1)}`:`M${X(0).toFixed(1)} ${Y(p.v).toFixed(1)}`)});
+  const grid=tk.map(v=>`<line class="gr" x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ax" x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${axFmt(v)}</text>`).join('');
+  const xs=[0,30,60,n-1].map(i=>{const d=ser[i].d,lab=i===n-1?'今天':(+d.slice(5,7))+'/'+(+d.slice(8));return `<text class="ax" x="${X(i).toFixed(1)}" y="${H-8}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${lab}</text>`}).join('');
+  const last=ser[n-1];
+  return `<svg class="cht" id="acht" viewBox="0 0 ${W} ${H}" role="img" aria-label="近 ${n} 天每日餘額折線圖，今天餘額 ${money(last.v)}">${grid}${xs}<path class="ln2" d="${path}"/><line id="acx" class="lead" x1="0" x2="0" y1="${T}" y2="${H-B}" style="display:none"/><circle class="pt2" id="acp" cx="${X(n-1).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="4.5"/></svg>
+  <div class="mute" id="acro">${ser[0].d.slice(5).replace('-','/')} 到今天，單位：元。點圖看當天餘額</div>`;
+}
+document.addEventListener('pointerdown',accChartPt);
+document.addEventListener('pointermove',accChartPt);
+function accChartPt(e){
+  const s=e.target.closest&&e.target.closest('#acht');if(!s||!_ser||drag)return;
+  if(e.type==='pointermove'&&e.buttons===0&&e.pointerType!=='mouse')return;
+  const r=s.getBoundingClientRect(),k=s.viewBox.baseVal,x=(e.clientX-r.left)/r.width*k.width;
+  const n=_ser.length,i=Math.max(0,Math.min(n-1,Math.round((x-46)/(k.width-46-14)*(n-1))));
+  const p=_ser[i],vals=_ser.map(q=>q.v),tk=niceTicks(Math.min(...vals),Math.max(...vals)),lo=tk[0],hi=tk[tk.length-1];
+  const cx=46+(k.width-60)*i/(n-1),cy=14+(k.height-40)*(1-(p.v-lo)/(hi-lo));
+  const l=g('acx');l.style.display='';l.setAttribute('x1',cx);l.setAttribute('x2',cx);
+  const c=g('acp');c.setAttribute('cx',cx);c.setAttribute('cy',cy);
+  g('acro').innerHTML=`<b>${p.d.slice(5).replace('-','/')}${p.d===today()?'（今天）':''}</b> 餘額 <b class="amt">${money(p.v)}</b>`;
+}
+function vAcctDetail(id){
+  const a=S.accounts.find(x=>x.id===id),w=accWalk(id),cm=today().slice(0,7);
+  let inn=0,out=0;w.rows.forEach(({t,d})=>{if(t.date.startsWith(cm)){d>0?inn+=d:out+=-d}});
+  const mrows=w.rows.filter(r=>r.t.date.startsWith(adm)).reverse();
+  const days=new Map();mrows.forEach(r=>{if(!days.has(r.t.date))days.set(r.t.date,[]);days.get(r.t.date).push(r)});
+  const list=days.size?[...days.entries()].map(([d,rs])=>{const dt=new Date(d+'T00:00:00');
+    return `<div class="dayh"><span>${d.slice(5).replace('-','/')} 週${WD[dt.getDay()]}${d===today()?' <span class="tag">今天</span>':''}</span><span class="mute">${money(rs[0].after)}</span></div>`+rs.map(r=>txRow(r.t,{acc:id,bal:r.after})).join('')}).join(''):'<div class="card mute">這個月沒有紀錄</div>';
+  const [Y,M]=adm.split('-');
+  return `<div class="row" style="flex-wrap:nowrap;gap:0;margin-bottom:4px"><button class="btn ico" data-act="aback" aria-label="返回帳戶">${ic('caret-left')}</button><h1 style="margin:0 0 0 4px">${esc(a.name)}</h1></div>
+  <div class="card"><div class="mute">目前餘額</div><div class="amt" style="font-size:34px">${money(w.end)}</div>
+  <div class="row sp"><span class="mute">本月流入 <b class="pos">+${money(inn).replace('−','')}</b></span><span class="mute">本月流出 <b>−${money(out).replace('−','')}</b></span></div></div>
+  <div class="row" style="gap:8px">${id==='cash'?`<button class="btn" style="flex:1" data-act="wallet">對錢包</button>`:''}<button class="btn" style="flex:1" data-act="setopen" data-id="${esc(id)}">改起始金額</button><button class="btn" style="flex:1" data-act="atransfer" data-id="${esc(id)}">${ic('swap')} 轉帳</button></div>
+  <div class="card"><div class="sec-t">餘額走勢</div><div class="sec-s">近 90 天每日餘額</div>${accChart(accSeries(w,90))}</div>
+  <div class="mhead"><button class="btn ico" data-act="adm" data-v="-1" aria-label="上個月">${ic('caret-left')}</button><h1>${Y}年${+M}月</h1><button class="btn ico" data-act="adm" data-v="1" aria-label="下個月">${ic('caret-right')}</button></div>
+  ${list}`;
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const a=el.dataset.act,id=el.dataset.id||(el.closest('.arow')||{dataset:{}}).dataset.id,v=el.dataset.v;
+  if(a==='aopen'){accSel=el.dataset.id;adm=today().slice(0,7);render();g('app').scrollTop=0}
+  else if(a==='aback'){accSel=null;render();g('app').scrollTop=0}
+  else if(a==='adm'){adm=shiftM(adm,Number(v));render()}
+  else if(a==='aedit'){accEdit=!accEdit;render()}
+  else if(a==='ainfo')accInfoSheet(v);
+  else if(a==='aup')accMove(id,-1);
+  else if(a==='adn')accMove(id,1);
+  else if(a==='atransfer'){entrySheet(null,'transfer');window._ed.from=id;window._ed.to=id==='cash'?'taishin':'cash';renderEntry()}
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('arow')&&e.target.dataset.act==='aopen'){e.preventDefault();e.target.click()}});
 
 /* ---------- 儀表板（115.12.16.02 重做）----------
    定義：花費 = isLifeT（支出，不含墊款、投資；轉帳與餘額調整本來就不是支出）。
