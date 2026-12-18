@@ -197,15 +197,14 @@ summary{cursor:pointer;min-height:32px}
 .inf{width:44px;min-height:44px;border:0;background:transparent;color:var(--mute);padding:0}
 .inf .ph{font-size:20px}
 .gl{min-height:8px}
+.arow,.prow{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .arow{display:flex;align-items:center;gap:6px;min-height:56px;border-top:1px solid var(--line);background:var(--card)}
 .arow[data-act=aopen]{cursor:pointer}
 .arow .an{flex:1;min-width:0}
 .arow .an .mute{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arow .amt{font-size:17px}
-.grip{flex:none;width:44px;height:44px;border:0;background:transparent;color:var(--mute);touch-action:none;display:flex;align-items:center;justify-content:center;cursor:grab;border-radius:var(--r-btn);-webkit-user-select:none;user-select:none}
-.grip .ph{font-size:22px}
 .sm2{width:44px;flex:none}
-.arow.dragging{z-index:30;border:1px solid var(--line);border-radius:var(--r-card);padding:0 4px 0 10px;box-shadow:0 8px 22px rgba(30,38,48,.22);opacity:.97;pointer-events:none}
+.arow.dragging{z-index:30;border:1px solid var(--line);border-radius:var(--r-card);padding:0 10px;box-shadow:0 10px 26px rgba(30,38,48,.26);opacity:.97;transform:scale(1.02)}
 .aph{border-top:1px solid var(--line);background:var(--acc2);border-radius:var(--r-btn);margin:2px 0}
 .aempty{padding:10px 2px;border-top:1px solid var(--line)}
 .gl:has(.arow) .aempty,.gl:has(.aph) .aempty{display:none}
@@ -213,5 +212,23 @@ summary{cursor:pointer;min-height:32px}
 .cht .pt2{fill:var(--acc);stroke:var(--card);stroke-width:2}
 #acht{touch-action:pan-y}
 
-.prow .grip{width:36px;margin-left:-6px}
-.prow.pdragging{background:var(--card);box-shadow:0 6px 18px rgba(30,38,48,.18);border-radius:var(--r-card);position:relative;z-index:5}
+.prow.pdragging{background:var(--card);box-shadow:0 10px 26px rgba(30,38,48,.26);border-radius:var(--r-card);z-index:30;padding:6px 10px;transform:scale(1.02)}
+
+/* 115.12.19.01 口袋、專款、預備金、淨資產 */
+.pkrow{gap:8px;margin:0 0 10px;flex-wrap:nowrap}
+.pkc{gap:6px}
+.pkc .btn{min-height:40px;padding:4px 10px}
+.amtb{width:100%;justify-content:space-between;background:var(--card);font-size:16px}
+.rbar{position:relative;height:6px;margin:6px 0 4px;background:var(--acc2);border-radius:3px}
+.rbar i{position:absolute;left:0;top:0;height:6px;border-radius:3px;background:var(--acc)}
+.rbar u{position:absolute;top:-3px;width:2px;height:12px;background:var(--ink);text-decoration:none;border-radius:1px}
+.rbar.low{background:var(--warn2)}.rbar.low i{background:var(--warn)}
+.fr{padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+.fr.off{opacity:.6}
+.lk.nw{width:14px;height:10px;background:rgba(201,162,39,.22);border-top:1px solid rgba(201,162,39,.8)}
+.lgd{flex-wrap:wrap;gap:4px 14px}
+.cht .nwa{fill:#C9A227;fill-opacity:.14}
+.cht .nwl{fill:none;stroke:#C9A227;stroke-opacity:.5;stroke-width:1}
+.cht .nwp{fill:#C9A227;stroke:var(--card);stroke-width:1.5}
+.cht .ax.nwt{fill:#8A6D12}
+.arow .an .mute.wrap{white-space:normal}
