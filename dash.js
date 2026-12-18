@@ -6,7 +6,7 @@ const GRPS=['spend','save','debt'];
 const GNAME={spend:'能花的錢',save:'存著的錢',debt:'欠與被欠'};
 const GDEF={cash:'spend',taishin:'spend',jko:'spend',esun:'spend',ctbc:'spend',dep:'save',sec:'save',card:'debt',owe:'debt',recv:'debt'};
 const grpOf=a=>GRPS.includes(a.grp)?a.grp:(GDEF[a.id]||'spend');
-let accSel=null,adm=today().slice(0,7),accEdit=false;
+let accSel=null,adm=today().slice(0,7),accEdit=false,rpSel=null;
 function accTotals(){
   const b=balances(),cnt=a=>!a.na;
   const net=S.accounts.filter(cnt).reduce((s,a)=>s+(b[a.id]||0),0);
@@ -16,7 +16,7 @@ function accTotals(){
 function accSubText(a,b){
   if(a.id==='card')return '待繳 '+money(Math.max(0,-(b[a.id]||0)));
   if(a.id==='sec')return '只算現金進出，不是市值';
-  if(a.id==='recv')return '不確定能收回，未計入';
+  if(a.id==='recv'){const R=recvInfo();return '待收 '+money(R.bal)+'，'+R.list.length+' 人'}
   if(a.id==='owe')return '我欠人，已從可動用資金扣除';
   return '起始 '+money(a.open||0);
 }
@@ -151,7 +151,32 @@ function accChartPt(e){
   const c=g('acp');c.setAttribute('cx',cx);c.setAttribute('cy',cy);
   g('acro').innerHTML=`<b>${p.d.slice(5).replace('-','/')}${p.d===today()?'（今天）':''}</b> 餘額 <b class="amt">${money(p.v)}</b>`;
 }
+/* ----- 欠我錢：每個人的待收、收回、歷史 ----- */
+const shortD=d=>d.slice(5).replace('-','/');
+function recvRow(name,label,out,sub,btn){
+  return `<div class="arow rv" data-act="rpers" data-v="${esc(name)}" role="button" tabindex="0"><div class="an"><b>${esc(label)}</b><div class="mute">${esc(sub)}</div></div><span class="amt">${money(out)}</span>${btn?`<button class="btn sm" data-act="shouopen" data-v="${esc(name)}">收回</button>`:''}</div>`;
+}
+function recvBlock(R){
+  let rows=R.list.map(p=>recvRow(p.n,p.n,p.out,'最早 '+shortD(p.first||p.rows[0].date)+' 起',true)).join('');
+  if(R.old!==0)rows+=recvRow('','舊帳（沒分人）',R.old,'之前累積的，沒有分人',R.old>0);
+  const paid=R.paid.length?`<details class="paid"><summary>已還清（${R.paid.length} 人）</summary>${R.paid.map(p=>recvRow(p.n,p.n,p.out,p.out<0?'多收了':'共代墊 '+money(p.dai),false)).join('')}</details>`:'';
+  return `<div class="card"><div class="row sp gh"><b>每個人的待收</b><button class="btn sm pri" data-act="dainew" data-v="">${ic('plus')} 新增代墊</button></div>${rows||'<div class="mute" style="padding:10px 0">目前沒有人欠你錢</div>'}${paid}</div>`;
+}
+function vRecvPerson(name){
+  const R=recvInfo(),p=name===''?null:R.per.get(name),a=S.accounts.find(x=>x.id==='recv');
+  const out=name===''?R.old:(p?p.out:0);
+  const rows=name===''?ledger().list.filter(t=>(isDai(t)||isShou(t))&&!(t.sub||'').trim()):(p?p.rows:[]);
+  let run=name===''?(a.open||0):0;
+  const calc=rows.map(t=>{run+=isDai(t)?t.amount:-t.amount;return {t,run}}).reverse();
+  const list=calc.map(({t,run})=>`<div class="tx" data-act="edit" data-id="${esc(t.id)}"><div class="l"><div class="t1">${isDai(t)?'代墊':'收回'}${t.note?' · '+esc(t.note):''}</div><div class="t2">${esc(t.date.slice(5).replace('-','/'))} · ${isDai(t)?esc(acct(t.from))+' → 欠我錢':'欠我錢 → '+esc(acct(t.to))}</div></div><div class="r"><div class="amt ${isDai(t)?'neg':'pos'}">${isDai(t)?'+':'−'}${money(t.amount)}</div><div class="t2">待收 ${money(run)}</div></div></div>`).join('')||'<div class="card mute">還沒有紀錄</div>';
+  return `<div class="row" style="flex-wrap:nowrap;gap:0;margin-bottom:4px"><button class="btn ico" data-act="rpback" aria-label="返回欠我錢">${ic('caret-left')}</button><h1 style="margin:0 0 0 4px">${esc(name===''?'舊帳（沒分人）':name)}</h1></div>
+  <div class="card"><div class="mute">${out>0?'待收':out<0?'多收':'待收'}</div><div class="amt" style="font-size:34px">${money(Math.abs(out))}</div>${name===''?`<div class="mute">包含記帳前累積的起始金額 ${money(a.open||0)}</div>`:''}</div>
+  <div class="row" style="gap:8px">${out>0?`<button class="btn pri" style="flex:1" data-act="shouopen" data-v="${esc(name)}">收回</button>`:''}${name!==''?`<button class="btn" style="flex:1" data-act="dainew" data-v="${esc(name)}">${ic('plus')} 再代墊</button>`:''}</div>
+  <div class="recent-h" style="margin-top:12px">代墊與收回紀錄</div>${list}`;
+}
 function vAcctDetail(id){
+  if(id==='recv'&&rpSel!==null)return vRecvPerson(rpSel);
+  const isR=id==='recv',R=isR?recvInfo():null;
   const a=S.accounts.find(x=>x.id===id),w=accWalk(id),cm=today().slice(0,7);
   let inn=0,out=0;w.rows.forEach(({t,d})=>{if(t.date.startsWith(cm)){d>0?inn+=d:out+=-d}});
   const mrows=w.rows.filter(r=>r.t.date.startsWith(adm)).reverse();
@@ -160,8 +185,9 @@ function vAcctDetail(id){
     return `<div class="dayh"><span>${d.slice(5).replace('-','/')} 週${WD[dt.getDay()]}${d===today()?' <span class="tag">今天</span>':''}</span><span class="mute">${money(rs[0].after)}</span></div>`+rs.map(r=>txRow(r.t,{acc:id,bal:r.after})).join('')}).join(''):'<div class="card mute">這個月沒有紀錄</div>';
   const [Y,M]=adm.split('-');
   return `<div class="row" style="flex-wrap:nowrap;gap:0;margin-bottom:4px"><button class="btn ico" data-act="aback" aria-label="返回帳戶">${ic('caret-left')}</button><h1 style="margin:0 0 0 4px">${esc(a.name)}</h1></div>
-  <div class="card"><div class="mute">目前餘額</div><div class="amt" style="font-size:34px">${money(w.end)}</div>
+  <div class="card"><div class="mute">${isR?'待收合計':'目前餘額'}</div><div class="amt" style="font-size:34px">${money(w.end)}</div>${isR?`<div class="mute">其中舊帳 ${money(R.old)}</div>`:''}
   <div class="row sp"><span class="mute">本月流入 <b class="pos">+${money(inn).replace('−','')}</b></span><span class="mute">本月流出 <b>−${money(out).replace('−','')}</b></span></div>${a.reserve?resBar(w.end,a):''}</div>
+  ${isR?recvBlock(R):''}
   <div class="row" style="gap:8px">${id==='cash'?`<button class="btn" style="flex:1" data-act="wallet">對錢包</button>`:''}<button class="btn" style="flex:1" data-act="setopen" data-id="${esc(id)}">改起始金額</button><button class="btn" style="flex:1" data-act="atransfer" data-id="${esc(id)}">${ic('swap')} 轉帳</button><button class="btn" style="flex:1" data-act="ares" data-id="${esc(id)}">${ic('shield-check')} ${a.reserve?'預備金設定':'設為預備金'}</button></div>
   <div class="card"><div class="sec-t">餘額走勢</div><div class="sec-s">近 90 天每日餘額</div>${accChart(accSeries(w,90))}</div>
   <div class="mhead"><button class="btn ico" data-act="adm" data-v="-1" aria-label="上個月">${ic('caret-left')}</button><h1>${Y}年${+M}月</h1><button class="btn ico" data-act="adm" data-v="1" aria-label="下個月">${ic('caret-right')}</button></div>
@@ -170,8 +196,10 @@ function vAcctDetail(id){
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el)return;
   const a=el.dataset.act,id=el.dataset.id||(el.closest('.arow')||{dataset:{}}).dataset.id,v=el.dataset.v;
-  if(a==='aopen'){accSel=el.dataset.id;adm=today().slice(0,7);render();g('app').scrollTop=0}
-  else if(a==='aback'){accSel=null;render();g('app').scrollTop=0}
+  if(a==='aopen'){accSel=el.dataset.id;rpSel=null;adm=today().slice(0,7);render();g('app').scrollTop=0}
+  else if(a==='rpers'){rpSel=el.dataset.v;render();g('app').scrollTop=0}
+  else if(a==='rpback'){rpSel=null;render();g('app').scrollTop=0}
+  else if(a==='aback'){accSel=null;rpSel=null;render();g('app').scrollTop=0}
   else if(a==='adm'){adm=shiftM(adm,Number(v));render()}
   else if(a==='aedit'){accEdit=!accEdit;render()}
   else if(a==='ainfo')accInfoSheet(v);

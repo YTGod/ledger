@@ -1,5 +1,5 @@
 // 記帳 PWA 的 Service Worker：外殼 cache-first，換版時改下面的 VERSION 就會自動更新。
-const VERSION = '115.12.19.01-a';
+const VERSION = '115.12.19.01-b';
 const CACHE = 'ledger-' + VERSION;
 const PH = 'https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/';
 const SHELL = ['./', './index.html', './app.css', './app.js', './dash.js', './manifest.webmanifest',

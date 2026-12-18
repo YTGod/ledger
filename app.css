@@ -63,7 +63,10 @@ summary{cursor:pointer;min-height:32px}
 .k1{background:var(--acc)}.k3{background:var(--warn)}
 .sel{background:var(--acc2);border-radius:6px}.low{color:var(--warn);font-weight:700}
 .lg{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:2px}
-#toast{position:absolute;left:14px;right:14px;bottom:calc(var(--tabs-h) + env(safe-area-inset-bottom) + 10px);background:var(--ink);color:#fff;border-radius:var(--r-btn);padding:6px 6px 6px 14px;font-size:15px;display:none;z-index:20;align-items:center;justify-content:space-between;gap:8px;min-height:48px}
+#toast{position:absolute;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 6px);background:var(--ink);color:#fff;border-radius:var(--r-btn);padding:6px 6px 6px 14px;font-size:15px;display:none;z-index:40;align-items:center;justify-content:space-between;gap:8px;min-height:48px;box-shadow:0 6px 18px rgba(30,38,48,.28);touch-action:none;user-select:none;-webkit-user-select:none}
+#toast.in{animation:tin .22s ease-out}
+#toast.out{transition:transform .15s ease-in,opacity .15s ease-in}
+@keyframes tin{from{transform:translateY(-130%);opacity:0}to{transform:none;opacity:1}}
 #toast button{background:transparent;border:0;color:#fff;font-weight:700;min-height:44px;padding:0 12px;text-decoration:underline;border-radius:var(--r-btn)}
 
 /* 快捷頁 */
@@ -232,3 +235,11 @@ summary{cursor:pointer;min-height:32px}
 .cht .nwp{fill:#C9A227;stroke:var(--card);stroke-width:1.5}
 .cht .ax.nwt{fill:#8A6D12}
 .arow .an .mute.wrap{white-space:normal}
+
+/* 115.12.19.01-b 代墊與收回 */
+.seg.s5 button{padding:9px 2px;font-size:15px}
+.chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.prs{margin:6px 0}
+.rv{cursor:pointer;padding:0 2px}
+.rv .btn{flex:none}
+details.paid summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:44px;display:flex;align-items:center}
