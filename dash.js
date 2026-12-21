@@ -390,7 +390,7 @@ function budgetHtml(m,hasB){
   };
   return `<div class="card"><div class="sec-t">本月預算進度</div><div class="sec-s">已花 / 預算，單位元；短直線是預算位置</div>
   ${row('合計',tu,tb,true,'var(--ink)',true)}${rows.map(r=>row(r.c,r.s.used,r.s.eff,!!r.s.b,colOf(r.c),false,r.s.roll&&r.s.prev?'含上月結轉 '+(r.s.prev>=0?'+':'−')+money(Math.abs(r.s.prev)).replace('−',''):'')).join('')}
-  <div class="mute" style="margin-top:6px">只算每月預算的支出，含固定支出；預備金與專款的花費不算。特別預算算進娛樂購物。${m<rollFrom()?`居住、娛樂購物 ${rollFrom()} 起結轉。`:''}</div></div>`;
+  <div class="mute" style="margin-top:6px">只算每月預算的支出，含固定支出；預備金與專款的花費不算。花在女朋友身上的錢算進娛樂購物。${m<rollFrom()?`居住、娛樂購物 ${rollFrom()} 起結轉。`:''}</div></div>`;
 }
 function donutSvg(cats,tot){
   const cx=170,cy=108,R=62,r=40;
@@ -532,7 +532,7 @@ function vDash(){
   }
   const top=[...L].sort((a,b)=>b.amount-a.amount).slice(0,5);
   const more=`<div class="card"><div class="sec-t">本月重點</div>
-    ${spTot?`<div class="sr"><span>特別預算已用</span><b class="amt">${money(spTot)}</b></div>`:''}
+    ${spTot?`<div class="sr"><span>本月花在女朋友身上</span><b class="amt">${money(spTot)}</b></div>`:''}
     ${week}${estM?`<div class="sr"><span>其中估計值</span><b class="amt">≈${money(estM)}</b></div>`:''}
     <div class="sub-h">${Y}年${M}月最大的 5 筆，點進去可修改</div>${top.map(t=>txRow(t,{date:true})).join('')||'<div class="mute">沒有紀錄</div>'}
     <div class="mute" style="margin-top:8px">轉帳與餘額調整不計入花費，墊款與投資也不算。</div></div>`;

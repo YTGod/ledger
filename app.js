@@ -284,7 +284,7 @@ function txRow(t,o){
   const sub=t.type==='adjust'?'餘額調整 · '+acct(t.from):dai?'代墊 '+who+' · '+acct(t.from)+' → '+acct(t.to):shou?'收回 '+(who||'舊帳')+' · '+acct(t.from)+' → '+acct(t.to):t.type==='transfer'?acct(t.from)+' → '+acct(t.to):t.type==='income'?(t.cat||'收入')+' · '+acct(t.to):(t.cat+(t.sub?'／'+t.sub:''))+' · '+acct(t.from)+(t.jko?'（街口）':'');
   const dpre=o.date?t.date.slice(5).replace('-','/')+' ':'';
   const pkl=t.type==='expense'?pkLabel(t.pk):'';
-  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">特別預算 ${money(t.sp)}</span>`:'')+(t.oneoff?'<span class="tag w">一次性</span>':'');
+  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">女朋友 ${money(t.sp)}</span>`:'')+(t.oneoff?'<span class="tag w">一次性</span>':'');
   return `<div class="tx" data-act="edit" data-id="${esc(t.id)}"><div class="l"><div class="t1">${esc(title)}</div><div class="t2">${esc(dpre+sub)}</div>${tags?`<div style="margin-top:2px">${tags}</div>`:''}</div>
   <div class="r"><div class="amt ${cls}">${sign}${t.est?'≈':''}${money(Math.abs(t.amount)).replace('−','')}</div><div class="t2">${b?'餘 '+money(b.v):''}</div></div></div>`;
 }
@@ -368,7 +368,7 @@ function renderQuick(){
   <div class="mute">${esc(acct(p.from))}${p.jko?'（經街口）':''}，${esc(p.cat)}${p.sub?'／'+esc(p.sub):''}${hasNote?'，備註「'+esc(p.note)+'」':''}</div>
   <div id="qa" class="big">$${Q1.amt?Number(Q1.amt).toLocaleString('en-US'):'0'}</div>
   ${padHtml()}
-  <div class="row" id="qchips" style="gap:6px;margin:0 0 10px">${[[0,'今天'],[-1,'昨天'],[-2,'前天']].map(([o,n])=>`<button class="btn sm${addDays(o)===Q1.date?' pri':''}" data-act="qd" data-d="${addDays(o)}">${n} ${addDays(o).slice(5).replace('-','/')}</button>`).join('')}<label class="row mute" style="margin:0 0 0 auto;gap:6px"><input id="qsp" type="checkbox"${Q1.sp?' checked':''}> 特別預算</label></div>
+  <div class="row" id="qchips" style="gap:6px;margin:0 0 10px">${[[0,'今天'],[-1,'昨天'],[-2,'前天']].map(([o,n])=>`<button class="btn sm${addDays(o)===Q1.date?' pri':''}" data-act="qd" data-d="${addDays(o)}">${n} ${addDays(o).slice(5).replace('-','/')}</button>`).join('')}<label class="row mute" style="margin:0 0 0 auto;gap:6px"><input id="qsp" type="checkbox"${Q1.sp?' checked':''}> 女朋友</label></div>
   <div class="row pkrow"><span class="mute">口袋</span>${pkChips(Q1.pk,'qpk','qpkc')}</div>
   <label class="row mute" style="margin:0 0 10px;gap:6px"><input id="qoth" type="checkbox"${Q1.oth?' checked':''}> 含別人的份（下一步填是誰、多少）</label>
   <button class="btn pri" id="qgo" style="width:100%;font-size:17px;min-height:52px" data-act="${hasNote&&!Q1.oth?'qsave':'qnext'}">${hasNote&&!Q1.oth?'儲存':'下一步，填備註'}</button>`);
@@ -716,8 +716,8 @@ function renderEntry(){
   ${t.type==='income'?`<label for="eic">收入類別</label><select id="eic">${opts(INCC.map(c=>[c,c]),INCC.includes(t.cat)?t.cat:'薪資')}</select>`:''}
   ${t.type==='expense'?`<div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ec">分類</label><select id="ec" data-act="ecat">${opts(C,t.cat)}</select></div><div style="flex:1"><label for="es">子分類</label><select id="es">${subOpts(t.cat,t.sub)}</select></div></div>
   <label class="row" style="margin-top:12px"><input id="ej" type="checkbox"${t.jko?' checked':''}> 經由街口付款</label>
-  <label class="row" style="margin-top:6px"><input id="esp" type="checkbox"${t.sp?' checked':''}> 也算特別預算</label>
-  <div id="spbox" style="display:${t.sp?'block':'none'}"><label for="espa">特別預算金額（預設同價，可改；算進娛樂購物預算）</label><input id="espa" type="number" inputmode="numeric" value="${esc(t.sp||'')}"></div>
+  <label class="row" style="margin-top:6px"><input id="esp" type="checkbox"${t.sp?' checked':''}> 花在女朋友身上（算進娛樂購物）</label>
+  <div id="spbox" style="display:${t.sp?'block':'none'}"><label for="espa">花在女朋友身上的金額（預設同價，可改）</label><input id="espa" type="number" inputmode="numeric" value="${esc(t.sp||'')}"></div>
   <label>口袋（預備金、專款的支出不算每月預算）</label>${pkChips(t.pk||'','epk','epkc')}
   <label class="row" style="margin-top:6px"><input id="eo" type="checkbox"${t.oneoff?' checked':''}> 一次性</label>
   <label class="row" style="margin-top:6px"><input id="efx" type="checkbox"${fixedOn?' checked':''}> 固定支出</label>
