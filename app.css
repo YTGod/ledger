@@ -243,3 +243,12 @@ summary{cursor:pointer;min-height:32px}
 .rv{cursor:pointer;padding:0 2px}
 .rv .btn{flex:none}
 details.paid summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:44px;display:flex;align-items:center}
+
+/* 115.12.19.01-c 名單、逐筆收回、整理舊帳 */
+.arow.z .an b,.arow.z .amt{color:var(--mute);font-weight:400}
+.arow.rv>.ph{color:var(--mute);flex:none}
+.psit{display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid var(--line);margin:0;padding:4px 0;color:var(--ink);font-size:15px}
+.psit input[type=checkbox],.psit input[type=radio]{width:22px;height:22px;min-height:0;flex:none}
+.psit .l{flex:1;min-width:0;display:flex;flex-direction:column}
+.psit .l b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lgrow{border-top:1px solid var(--line);padding:6px 0}

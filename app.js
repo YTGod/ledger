@@ -46,6 +46,7 @@ if(!S||!S.accounts){S=defaults();freshState=true}
 let ver=0;const touch=()=>{ver++};
 function ensureS(){
   S.rev=S.rev||0;S.budget=S.budget||{cats:{},fund:0,since:''};S.budget.cats=S.budget.cats||{};S.budget.funds=S.budget.funds||[];S.deleted=S.deleted||[];S.presets=S.presets||[];S.txs=S.txs||[];
+  if(!Array.isArray(S.people))S.people=[];if(!S.legacy||typeof S.legacy!=='object')S.legacy={};if(!Array.isArray(S.legacy.items))S.legacy.items=[];
   S.presets.forEach((p,i)=>{if(p.note==null)p.note='';if(!p.color)p.color=PCOL[i%PCOL.length];if(p.sub==null)p.sub=''});
 }
 ensureS();
@@ -99,7 +100,9 @@ function mergeFrom(srv){
   const m=new Map((srv.txs||[]).map(t=>[t.id,t]));S.txs.forEach(t=>m.set(t.id,t));
   S.txs=[...m.values()].filter(t=>!del.has(t.id));S.deleted=[...del].slice(-500);S.rev=srv.rev||0;
   if(srv.budget&&!Object.keys((S.budget||{}).cats||{}).length){const lf=(S.budget||{}).funds;S.budget=srv.budget;S.budget.cats=S.budget.cats||{};if(lf&&lf.length&&!(srv.budget.funds||[]).length)S.budget.funds=lf}
-  touch();
+  if(!(S.people||[]).length&&(srv.people||[]).length)S.people=srv.people;
+  if(!(S.legacy&&S.legacy.done)&&srv.legacy&&srv.legacy.done)S.legacy=srv.legacy;
+  ensureS();touch();
 }
 function delTx(id){S.txs=S.txs.filter(t=>t.id!==id);S.deleted=(S.deleted||[]).concat(id).slice(-500);save();render()}
 
@@ -217,25 +220,52 @@ const isLifeT=t=>t.type==='expense'&&t.cat!=='墊款'&&t.cat!=='投資';
    每人待收 = 代墊合計 − 收回合計；舊帳 = 欠我錢餘額 − 所有有名字的待收。 */
 const isDai=t=>t.type==='transfer'&&t.cat==='代墊'&&t.to==='recv';
 const isShou=t=>t.type==='transfer'&&t.cat==='收回'&&t.from==='recv';
+const parseRef=r=>String(r||'').split(',').map(x=>{const i=x.lastIndexOf(':');return i>0?{id:x.slice(0,i),a:Math.round(Number(x.slice(i+1)))||0}:null}).filter(x=>x&&x.a>0);
+const mkRef=al=>al.filter(x=>x.a>0).map(x=>x.id+':'+x.a).join(',');
+/* 每人的逐筆待收：項目 = 代墊轉帳 + 舊帳項目（S.legacy.items，只是拆開欠我錢的起始金額，不是交易）。
+   收回有 ref（id:金額,…）就照 ref 沖；沒有 ref 的（或 ref 對不上的部分）從最舊的項目開始沖，只用來顯示。
+   舊帳項目金額 0 = 金額待確認（unk）。 */
 let _ri=null,_riv=-1;
 function recvInfo(){
   if(_ri&&_riv===ver)return _ri;
-  const per=new Map();
-  ledger().list.forEach(t=>{
+  const per=new Map(),oldCols=[];
+  const get=k=>{let p=per.get(k);if(!p){p={n:k,dai:0,leg:0,got:0,over:0,items:[],cols:[],alloc:new Map(),unk:[]};per.set(k,p)}return p};
+  (S.people||[]).forEach(n=>{n=String(n||'').trim();if(n)get(n)});
+  ledger().list.forEach((t,i)=>{
     const d=isDai(t);if(!d&&!isShou(t))return;
-    const k=(t.sub||'').trim();if(!k)return;
-    let p=per.get(k);if(!p){p={n:k,dai:0,got:0,rows:[],ds:[]};per.set(k,p)}
-    p.rows.push(t);
-    if(d){p.dai+=t.amount;p.ds.push({date:t.date,a:t.amount})}else p.got+=t.amount;
+    const k=(t.sub||'').trim();
+    if(!k){if(!d)oldCols.push(t);return}
+    const p=get(k);
+    if(d){p.dai+=t.amount;p.items.push({id:t.id,date:t.date,note:t.note||'',amount:t.amount,rem:t.amount,kind:'dai',seq:i})}
+    else{p.got+=t.amount;p.cols.push(t)}
   });
-  let named=0;
+  ((S.legacy&&S.legacy.items)||[]).forEach((x,i)=>{
+    const k=(x.person||'').trim();if(!k)return;const p=get(k),a=Math.round(Number(x.amount))||0;
+    const it={id:x.id,date:x.date||'',note:x.note||'',amount:a,rem:a,kind:'old',seq:-100000+i,unk:!!x.unk&&!a};
+    p.leg+=a;p.items.push(it);if(it.unk)p.unk.push(it);
+  });
+  let named=0,legTouched=false;
   per.forEach(p=>{
-    p.out=p.dai-p.got;named+=p.out;
-    let c=p.got;p.first='';
-    for(const x of p.ds){if(c>=x.a)c-=x.a;else{p.first=x.date;break}}
+    p.items.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.seq-b.seq);
+    const by=new Map(p.items.map(x=>[x.id,x])),ex=new Map();
+    p.cols.forEach(c=>{
+      let e=0;const hit=[];
+      parseRef(c.ref).forEach(r=>{const it=by.get(r.id);if(!it)return;const m=Math.min(r.a,it.rem,c.amount-e);if(m>0){it.rem-=m;e+=m;hit.push(it.id)}});
+      ex.set(c.id,e);p.alloc.set(c.id,hit);
+    });
+    p.cols.forEach(c=>{
+      let left=c.amount-ex.get(c.id);const hit=p.alloc.get(c.id);
+      for(const it of p.items){if(left<=0)break;if(it.rem>0){const m=Math.min(left,it.rem);it.rem-=m;left-=m;if(!hit.includes(it.id))hit.push(it.id)}}
+      if(left>0)p.over+=left;
+    });
+    p.open=p.items.filter(x=>x.rem>0);
+    if(p.items.some(x=>x.kind==='old'&&x.rem<x.amount))legTouched=true;
+    p.out=p.dai+p.leg-p.got;named+=p.out;
+    p.first=p.open.length?(p.open[0].date||''):'';
   });
-  const bal=balances().recv||0,all=[...per.values()];
-  _ri={bal,old:bal-named,per,list:all.filter(p=>p.out>0).sort((a,b)=>b.out-a.out),paid:all.filter(p=>p.out<=0).sort((a,b)=>a.n<b.n?-1:1)};
+  const bal=balances().recv||0,all=[...per.values()],ord=n=>{const i=(S.people||[]).indexOf(n);return i<0?1e6:i};
+  const zero=all.filter(p=>p.out<=0).sort((a,b)=>ord(a.n)-ord(b.n)||(a.n<b.n?-1:1));
+  _ri={bal,old:bal-named,per,oldCols,legTouched,list:all.filter(p=>p.out>0).sort((a,b)=>b.out-a.out),paid:zero};
   _riv=ver;return _ri;
 }
 const shiftM=(m,n)=>{let y=+m.slice(0,4),k=+m.slice(5)-1+n;y+=Math.floor(k/12);k=((k%12)+12)%12;return y+'-'+pad2(k+1)};
@@ -553,6 +583,7 @@ const daiTotal=t=>t.mode==='per'?(t.people||[]).length*(Number(t.amount)||0):(t.
 function daiNames(){
   const out=[],L=ledger().list;
   for(let i=L.length-1;i>=0&&out.length<12;i--){const t=L[i];if(isDai(t)&&t.sub&&!out.includes(t.sub))out.push(t.sub)}
+  (S.people||[]).forEach(n=>{if(out.length<16&&!out.includes(n))out.push(n)});
   return out;
 }
 function updDaiTot(){
@@ -616,7 +647,7 @@ function readEntry(){
   if(g('esp'))t.sp=g('esp').checked?(Number(g('espa').value)||Number(t.amount)||0):0;
   if(g('epp'))t.person=g('epp').value;
 }
-const mkT=o=>({id:uid(),ts:Date.now(),fixed:false,est:false,jko:false,sp:0,oneoff:false,pk:'',source:'手動',status:'ok',note:'',sub:'',...o});
+const mkT=o=>({id:uid(),ts:Date.now(),cat:'',fixed:false,est:false,jko:false,sp:0,oneoff:false,pk:'',source:'手動',status:'ok',note:'',sub:'',...o});
 function delTxs(ids){S.txs=S.txs.filter(t=>!ids.includes(t.id));S.deleted=(S.deleted||[]).concat(ids).slice(-500);save();render()}
 function addPerson(t,n){
   n=(n||'').trim();if(!n||t.people.some(p=>p.n===n))return;
@@ -630,6 +661,7 @@ function saveDai(){
   if(t.from==='recv'){toast('付款帳戶不能是欠我錢');return}
   const amts=P.map(p=>Math.round(per?Number(t.amount):Number(p.a)));
   if(amts.some(a=>!(a>0))){toast(per?'先輸入金額':'每個人都要填金額');return}
+  addPeople(P.map(p=>p.n));
   const base=i=>mkT({ts:Date.now()+i,date:t.date,amount:amts[i],type:'transfer',from:t.from,to:'recv',cat:'代墊',sub:P[i].n,note:t.note});
   if(t.isNew){
     const recs=P.map((p,i)=>base(i));recs.forEach(r=>S.txs.push(r));
@@ -648,8 +680,13 @@ function saveShou(){
   if(!t.to||t.to==='recv'){toast('請選收款帳戶');return}
   const who=(t.person||'').trim();
   const rec=mkT({id:t.id||uid(),date:t.date,amount:t.amount,type:'transfer',from:'recv',to:t.to,cat:'收回',sub:who,note:t.note,source:t.isNew?'手動':t.source});
+  addPeople([who]);
   if(t.isNew){S.txs.push(rec);afterAdd(rec,'已收回 '+money(t.amount)+(who?'（'+who+'）':''))}
-  else{const i=S.txs.findIndex(x=>x.id===t.id);S.txs[i]={...S.txs[i],...rec,ts:S.txs[i].ts||rec.ts};save();closeSheet();render();toast('已更新')}
+  else{
+    const i=S.txs.findIndex(x=>x.id===t.id),old=S.txs[i];
+    S.txs[i]={...old,...rec,ts:old.ts||rec.ts};
+    if(old.ref&&(old.amount!==rec.amount||(old.sub||'').trim()!==who))delete S.txs[i].ref; // 金額或人改了，原本的連結不準，改回從最舊的沖
+    save();closeSheet();render();toast('已更新')}
 }
 function saveEntry(){
   if(window._ed.type==='dai')return saveDai();
@@ -721,6 +758,7 @@ function spOk(){
   if(P.some(p=>p.a<=0)){toast('每個人都要填金額');return}
   const tot=P.reduce((s,p)=>s+p.a,0);
   if(tot!==o.amount){toast('金額加起來要等於 '+money(o.amount));return}
+  addPeople(P.map(p=>p.n));
   const news=P.map((p,i)=>mkT({ts:Date.now()+i,date:o.date,amount:p.a,type:'transfer',from:o.from,to:'recv',cat:'代墊',sub:p.n,note:o.note||''}));
   replaceOrig(o,news,'已拆成 '+P.length+' 筆代墊');
 }
@@ -740,8 +778,235 @@ function tcOk(){
   const o=SP.o,who=(g('tcn').value.trim()||g('tcp').value||'').trim();
   const to=o.to&&o.to!=='recv'&&acctOk(o.to)?o.to:lastAcct(()=>false,'to','taishin');
   const n=mkT({date:o.date,amount:o.amount,type:'transfer',from:'recv',to,cat:'收回',sub:who,note:o.note||''});
+  if(who){ // ref：有金額剛好一樣的待收項目就連到它，沒有就不連（顯示時從最舊的沖）
+    const p=recvInfo().per.get(who),hit=p&&p.open.find(x=>x.rem===o.amount);
+    if(hit)n.ref=mkRef([{id:hit.id,a:o.amount}]);
+    addPeople([who]);
+  }
   replaceOrig(o,[n],'已改成收回'+(who?'（'+who+'）':'（舊帳）'));
 }
+
+/* ---------- 欠我錢：名單、逐筆收回、整理舊帳（115.12.19.01-c）----------
+   S.people = 名單（有順序）。收回可以勾選項目，記一筆 收回 轉帳（sub=人，ref=沖掉哪些項目 id:金額,…）。
+   舊帳項目 S.legacy.items 只是把欠我錢的起始金額拆開來看，不是交易，不改任何帳戶餘額；只有「沖銷」會記一筆調整。 */
+function addPeople(names){
+  let n=0;if(!Array.isArray(S.people))S.people=[];
+  (names||[]).forEach(x=>{x=String(x||'').trim();if(x&&!S.people.includes(x)){S.people.push(x);n++}});
+  return n;
+}
+const recvOpen=()=>{const a=S.accounts.find(x=>x.id==='recv');return Math.round((a&&a.open)||0)};
+const oldLabel=()=>S.legacy&&S.legacy.done?'未分配舊帳':'舊帳（沒分人）';
+function personData(name){
+  const R=recvInfo();
+  if(name==='')return {open:R.old>0?[{id:'unalloc',date:'',note:'',amount:R.old,rem:R.old,kind:'un'}]:[],out:R.old,cols:R.oldCols,alloc:new Map(),unk:[],items:[],R};
+  const p=R.per.get(name)||{open:[],out:0,cols:[],alloc:new Map(),unk:[],items:[]};
+  return {open:p.open,out:p.out,cols:p.cols,alloc:p.alloc,unk:p.unk,items:p.items,R};
+}
+let PS=null;
+function openPerson(name){
+  PS={name,sel:new Set(),wallet:lastAcct(isShou,'to','taishin'),date:today(),amtEdited:false};
+  renderPerson();
+}
+function renderPerson(){
+  const name=PS.name,D=personData(name),top=g('sheet').scrollTop;
+  const A=S.accounts.filter(a=>a.id!=='recv').map(a=>[a.id,a.name]);
+  PS.sel=new Set([...PS.sel].filter(id=>D.open.some(x=>x.id===id)));
+  const items=D.open.map(x=>`<label class="psit"><input type="checkbox" class="psck" data-id="${esc(x.id)}"${PS.sel.has(x.id)?' checked':''}><span class="l"><b>${esc(x.note||(x.kind==='old'?'舊帳':x.kind==='un'?oldLabel():'代墊'))}</b><span class="mute">${x.date?esc(shortD(x.date)):'沒有日期'}${x.kind==='old'?' · 舊帳':''}${x.rem<x.amount?' · 原 '+money(x.amount):''}</span></span><span class="amt">${money(x.rem)}</span></label>`).join('');
+  const unk=D.unk.map(x=>`<div class="psit"><span class="l"><b>${esc(x.note||'舊帳')}</b><span class="mute">金額待確認${x.date?' · '+esc(shortD(x.date)):''}</span></span><button class="btn sm" data-act="rp_fill" data-id="${esc(x.id)}">填金額</button></div>`).join('');
+  const hist=D.cols.slice().reverse().map(t=>{const n=(D.alloc.get(t.id)||[]).length;return `<div class="tx" data-act="edit" data-id="${esc(t.id)}"><div class="l"><div class="t1">收回${n?'（'+n+' 筆）':''}${t.note?' · '+esc(t.note):''}</div><div class="t2">${esc(shortD(t.date))} · 欠我錢 → ${esc(acct(t.to))}</div></div><div class="r"><div class="amt pos">${money(t.amount)}</div></div></div>`}).join('');
+  const noRec=name!==''&&!D.items.length&&!D.cols.length;
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${esc(name===''?oldLabel():name)}</b><button class="btn sm" data-act="close">關閉</button></div>
+  <div class="card"><div class="mute">${D.out<0?'多收':'待收'}</div><div class="amt" id="psout" style="font-size:30px">${money(Math.abs(D.out))}</div></div>
+  ${D.open.length?`<div class="row sp" style="margin-top:6px"><b>待收項目</b><label class="row" style="margin:0;color:var(--ink);font-size:14px"><input type="checkbox" id="psall"> 全選</label></div>${items}`:'<div class="mute" style="padding:8px 0">目前沒有待收的項目</div>'}
+  ${unk}
+  ${D.open.length?`<div class="card"><div class="row sp"><span class="mute">勾選合計</span><b class="amt" id="pstot">$0</b></div>
+  <div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="psw">收進哪個帳戶</label><select id="psw">${opts(A,PS.wallet)}</select></div><div style="flex:1"><label for="psd">日期</label><input id="psd" type="date" value="${esc(PS.date)}"></div></div>
+  <label for="psamt">收回金額（可改小，只收一部分）</label><input id="psamt" type="number" inputmode="numeric" placeholder="先勾選項目">
+  <button class="btn pri" style="width:100%;margin-top:10px;min-height:50px" data-act="rp_collect">收回</button></div>`:''}
+  <div class="recent-h" style="margin-top:10px">已收回紀錄</div>${hist||'<div class="mute" style="padding:8px 0">還沒有收回紀錄</div>'}
+  <div class="row" style="gap:8px;margin-top:10px">${name!==''?`<button class="btn" style="flex:1" data-act="dainew" data-v="${esc(name)}">${ic('plus')} 再代墊</button><button class="btn" style="flex:1" data-act="rp_ren">改名</button>`:''}${noRec?'<button class="btn warn" style="flex:1" data-act="rp_del">刪除</button>':''}</div>`);
+  g('sheet').scrollTop=top;psUpd();
+}
+function psUpd(){
+  if(!PS||!g('pstot'))return;
+  const D=personData(PS.name),tot=D.open.filter(x=>PS.sel.has(x.id)).reduce((s,x)=>s+x.rem,0);
+  g('pstot').textContent=money(tot);
+  if(!PS.amtEdited)g('psamt').value=tot||'';
+  const all=g('psall');if(all)all.checked=D.open.length>0&&D.open.every(x=>PS.sel.has(x.id));
+}
+function psCollect(){
+  const D=personData(PS.name),sel=D.open.filter(x=>PS.sel.has(x.id));
+  if(!sel.length){toast('先勾選要收回的項目');return}
+  const tot=sel.reduce((s,x)=>s+x.rem,0),amt=Math.round(Number(g('psamt').value))||0;
+  if(amt<=0){toast('先輸入金額');return}
+  if(amt>tot){toast('金額不能超過勾選合計 '+money(tot));return}
+  const wal=g('psw').value,date=g('psd').value||today();
+  if(!wal||wal==='recv'){toast('請選收款帳戶');return}
+  let left=amt;const al=[];
+  for(const x of sel){if(left<=0)break;const m=Math.min(left,x.rem);al.push({id:x.id,a:m});left-=m}
+  const rec=mkT({date,amount:amt,type:'transfer',from:'recv',to:wal,cat:'收回',sub:PS.name,ref:PS.name===''?'':mkRef(al)});
+  if(!rec.ref)delete rec.ref;
+  S.txs.push(rec);addPeople([PS.name]);
+  afterAdd(rec,'已收回 '+money(amt)+(PS.name?'（'+PS.name+'）':''));
+}
+function psRenameSheet(){
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">改名</b><button class="btn sm" data-act="rp_back">返回</button></div>
+  <label for="rpn">新名字（這個人的所有紀錄都會一起改）</label><input id="rpn" value="${esc(PS.name)}" autocomplete="off">
+  <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="rp_rensave">儲存</button>`);
+}
+function psRename(){
+  const old=PS.name,nn=g('rpn').value.trim();
+  if(!nn){toast('名字不能空白');return}
+  if(nn===old){renderPerson();return}
+  if(recvInfo().per.has(nn)){toast('名單裡已經有「'+nn+'」');return}
+  S.txs.forEach(t=>{if((isDai(t)||isShou(t))&&(t.sub||'').trim()===old)t.sub=nn});
+  S.legacy.items.forEach(x=>{if((x.person||'').trim()===old)x.person=nn});
+  const i=S.people.indexOf(old);if(i>=0)S.people[i]=nn;else S.people.push(nn);
+  PS.name=nn;save();render();renderPerson();toast('已改名');
+}
+function peopleSheet(){
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">加入名單</b><button class="btn sm" data-act="close">取消</button></div>
+  <label for="ppt">一次貼好幾個名字也可以，用空白、逗號或換行分開</label><textarea id="ppt" rows="4" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--r-btn);background:var(--card)" placeholder="名字 名字 名字"></textarea>
+  <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="rp_peoplesave">加入</button>`);
+}
+function fillSheet(id){
+  const x=S.legacy.items.find(y=>y.id===id);if(!x)return;
+  PS.fill=id;
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">填金額</b><button class="btn sm" data-act="rp_back">返回</button></div>
+  <div class="note" style="background:var(--acc2);color:var(--ink)">${esc(x.person)}${x.note?'，'+esc(x.note):''}。填了之後從「未分配舊帳」拆出來，不會改變任何帳戶餘額。</div>
+  <label for="rpf">金額</label><input id="rpf" type="number" inputmode="numeric" placeholder="金額">
+  <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="rp_fillsave">確定</button>`);
+}
+function fillSave(force){
+  const x=S.legacy.items.find(y=>y.id===PS.fill),n=Math.round(Number(g('rpf')&&g('rpf').value))||0;
+  if(!x)return;
+  const v=force?PS.fillN:n;
+  if(!(v>0)){toast('先輸入金額');return}
+  const R=recvInfo();
+  if(!force&&(S.legacy.adjId||v>R.old)){
+    PS.fillN=v;
+    openSheet(`<b>${S.legacy.adjId?'剩下的舊帳已經沖銷過了':'金額超過「未分配舊帳」'}</b><div class="note">填 ${money(v)} 之後，「未分配舊帳」會變成 ${money(R.old-v)}（負的）。帳戶餘額不會變，但欠我錢會看起來比實際多。確定要填嗎？</div><div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" style="flex:1" data-act="rp_back">返回</button><button class="btn pri" style="flex:1" data-act="rp_fillforce">仍然填入</button></div>`);
+    return;
+  }
+  x.amount=v;delete x.unk;save();render();renderPerson();toast('已填 '+money(v));
+}
+/* --- 整理舊帳 --- */
+let LG=null;
+function lgDate(s){
+  const m=/^(?:(\d{2,4})[-\/.])?(\d{1,2})[-\/.](\d{1,2})$/.exec(s||'');if(!m)return '';
+  let y=m[1]?+m[1]:0;const mo=+m[2],d=+m[3];
+  if(y&&y<100)y+=2000;else if(y&&y<1911)y+=1911;
+  if(!y){y=new Date().getFullYear();if(y+'-'+pad2(mo)+'-'+pad2(d)>today())y--}
+  const t=new Date(y,mo-1,d);if(t.getMonth()!==mo-1||t.getDate()!==d)return '';
+  return y+'-'+pad2(mo)+'-'+pad2(d);
+}
+function lgParse(text){
+  const cands=[],names=[],bad=[];
+  String(text||'').split(/\r?\n/).forEach(line=>{
+    line=line.trim();if(!line)return;
+    const tk=line.split(/[\s\u3000]+/),nm=tk[0];
+    if(tk.length===1){if(!names.includes(nm))names.push(nm);return}
+    const raw=String(tk[1]);let unk=false,a=0;
+    if(/^[?？]$/.test(raw))unk=true;else{a=Math.round(Number(raw.replace(/[$＄,，元]/g,'')));if(!(a>0)){bad.push(line);return}}
+    let i=2,date='';
+    if(tk[2]){const d=lgDate(tk[2]);if(d){date=d;i=3}}
+    cands.push({on:true,person:nm,amount:a,unk,date,note:tk.slice(i).join(' ')});
+  });
+  return {cands,names,bad};
+}
+function openLegacy(prefill){
+  LG={text:prefill||'',cands:[],names:[],bad:[],mode:'keep'};
+  if(prefill){const r=lgParse(prefill);Object.assign(LG,r)}
+  renderLegacy();
+}
+function lgSums(){
+  const sel=LG.cands.filter(c=>c.on&&c.person.trim()&&(c.amount>0||c.unk));
+  const X=sel.reduce((s,c)=>s+(c.amount>0?c.amount:0),0),open=recvOpen();
+  return {sel,X,open,Y:open-X};
+}
+function renderLegacy(){
+  const top=g('sheet').scrollTop;
+  const rows=LG.cands.map((c,i)=>`<div class="lgrow"><div class="row" style="flex-wrap:nowrap;gap:6px"><input type="checkbox" class="lgck" data-i="${i}"${c.on?' checked':''} aria-label="勾選"><input class="lgp" data-i="${i}" value="${esc(c.person)}" aria-label="名字"><input class="lga" data-i="${i}" type="number" inputmode="numeric" value="${c.amount>0?c.amount:''}" placeholder="?" style="width:96px;flex:none" aria-label="金額"></div><div class="mute">${c.unk&&!(c.amount>0)?'金額待確認 · ':''}${c.date?esc(shortD(c.date))+' ':'沒有日期 '}${esc(c.note)}</div></div>`).join('');
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">整理舊帳</b><button class="btn sm" data-act="close">取消</button></div>
+  <div class="note" style="background:var(--acc2);color:var(--ink)">舊帳是記帳前累積的一筆「欠我錢」，沒有明細。把它拆成每個人、每一筆。這裡只是分項，不會改變任何帳戶餘額。</div>
+  <label for="lgt">貼上清單，每行：名字 金額 日期 備註（日期、備註可以不寫；金額不確定寫 ?）</label>
+  <textarea id="lgt" rows="5" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--r-btn);background:var(--card)" placeholder="名字 金額 日期 備註">${esc(LG.text)}</textarea>
+  <button class="btn" style="width:100%;margin-top:8px" data-act="rp_lgparse">整理成清單</button>
+  ${LG.bad.length?`<div class="note">這幾行看不懂，沒有加入：${LG.bad.map(esc).join('；')}</div>`:''}
+  ${LG.names.length?`<div class="mute" style="margin-top:8px">只有名字、會加入名單：${LG.names.map(esc).join('、')}</div>`:''}
+  ${rows}
+  <div class="card" id="lgsum"></div><div id="lgch"></div>
+  <button class="btn pri" style="width:100%;margin-top:10px;min-height:50px" data-act="rp_lgok">確定整理</button>`);
+  g('sheet').scrollTop=top;lgUpd();
+}
+function lgUpd(){
+  if(!LG||!g('lgsum'))return;
+  const S1=lgSums(),Y=S1.Y;
+  g('lgsum').innerHTML=`<div class="row sp"><span class="mute">勾選合計</span><b class="amt">${money(S1.X)}</b></div><div class="row sp"><span class="mute">舊帳</span><b class="amt">${money(S1.open)}</b></div><div class="row sp"><span class="mute">差</span><b class="amt ${Y<0?'low':''}">${money(Y)}</b></div>`;
+  g('lgch').innerHTML=Y>0?`<div class="mute" style="margin-top:8px">差的 ${money(Y)} 要怎麼處理？</div>
+  <label class="psit"><input type="radio" name="lgmode" value="keep"${LG.mode==='keep'?' checked':''}><span class="l"><b>留一行「未分配舊帳」</b><span class="mute">欠我錢總額不變，之後可以再補</span></span></label>
+  <label class="psit"><input type="radio" name="lgmode" value="off"${LG.mode==='off'?' checked':''}><span class="l"><b>沖銷</b><span class="mute">記一筆調整，欠我錢減少 ${money(Y)}</span></span></label>`:Y<0?`<div class="note">勾選的合計超過舊帳 ${money(-Y)}。照這樣整理的話，「未分配舊帳」會變成負的。</div>`:'';
+}
+function lgOk(force){
+  const {sel,X,open,Y}=lgSums();
+  if(!sel.length&&!LG.names.length){toast('沒有勾選任何項目');return}
+  if(Y<0&&!force){
+    openSheet(`<b>勾選合計 ${money(X)}，比舊帳 ${money(open)} 多 ${money(-Y)}</b><div class="note">照這樣整理，欠我錢的總額不會變，但「未分配舊帳」會變成 ${money(Y)}。確定嗎？</div><div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" style="flex:1" data-act="rp_lgback">返回修改</button><button class="btn pri" style="flex:1" data-act="rp_lgforce">照這樣整理</button></div>`);
+    return;
+  }
+  const prev=JSON.stringify(S.legacy),prevPeople=S.people.slice();
+  const items=sel.map(c=>{const o={id:'L'+uid(),person:c.person.trim(),amount:c.amount>0?c.amount:0,date:c.date||'',note:c.note||''};if(!(c.amount>0))o.unk=true;return o});
+  let adj=null;
+  if(Y>0&&LG.mode==='off'){adj=mkT({type:'adjust',from:'recv',to:'',amount:-Y,date:today(),note:'舊帳沖銷',source:'整理舊帳'});S.txs.push(adj)}
+  S.legacy={done:true,items,adjId:adj?adj.id:'',at:today(),open};
+  addPeople(LG.names);addPeople(items.map(x=>x.person));
+  save();closeSheet();render();
+  toast('已整理舊帳 '+items.length+' 筆'+(adj?'，沖銷 '+money(Y):''),()=>{
+    S.legacy=JSON.parse(prev);ensureS();S.people=prevPeople;
+    if(adj)delTxs([adj.id]);else{save();render()}
+  });
+}
+function lgReopen(){
+  const L=S.legacy,text=L.items.map(x=>x.person+' '+(x.amount>0?x.amount:'?')+(x.date?' '+x.date:'')+(x.note?(x.date?'':' ')+' '+x.note:'')).join('\n');
+  if(L.adjId){S.txs=S.txs.filter(t=>t.id!==L.adjId);S.deleted=(S.deleted||[]).concat(L.adjId).slice(-500)}
+  S.legacy={items:[]};save();render();openLegacy(text);
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const a=el.dataset.act,v=el.dataset.v;
+  if(a==='rpers')openPerson(v);
+  else if(a==='rp_collect')psCollect();
+  else if(a==='rp_back')renderPerson();
+  else if(a==='rp_ren')psRenameSheet();
+  else if(a==='rp_rensave')psRename();
+  else if(a==='rp_del')askConfirm('從名單刪除「'+PS.name+'」？',()=>{S.people=S.people.filter(n=>n!==PS.name);save();render();toast('已刪除')});
+  else if(a==='rp_people')peopleSheet();
+  else if(a==='rp_peoplesave'){const n=addPeople(g('ppt').value.split(/[\s\u3000,，、;；]+/));if(!n){toast('沒有新的名字');return}save();closeSheet();render();toast('已加入 '+n+' 人')}
+  else if(a==='rp_fill'){PS=PS||{};fillSheet(el.dataset.id)}
+  else if(a==='rp_fillsave')fillSave(false);
+  else if(a==='rp_fillforce')fillSave(true);
+  else if(a==='rp_legacy')openLegacy('');
+  else if(a==='rp_lgparse'){LG.text=g('lgt').value;const r=lgParse(LG.text);Object.assign(LG,r);renderLegacy()}
+  else if(a==='rp_lgok'){LG.text=g('lgt').value;lgOk(false)}
+  else if(a==='rp_lgback')renderLegacy();
+  else if(a==='rp_lgforce')lgOk(true);
+  else if(a==='rp_lgreopen')askConfirm('重新整理舊帳？目前整理好的清單會放回貼上框，沖銷的調整也會取消。',lgReopen);
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.classList.contains('psck')){t.checked?PS.sel.add(t.dataset.id):PS.sel.delete(t.dataset.id);PS.amtEdited=false;psUpd()}
+  else if(t.id==='psall'){const D=personData(PS.name);PS.sel=t.checked?new Set(D.open.map(x=>x.id)):new Set();PS.amtEdited=false;document.querySelectorAll('.psck').forEach(c=>c.checked=t.checked);psUpd()}
+  else if(t.id==='psw')PS.wallet=t.value;
+  else if(t.classList.contains('lgck')){LG.cands[+t.dataset.i].on=t.checked;lgUpd()}
+  else if(t.name==='lgmode'){LG.mode=t.value;lgUpd()}
+});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.id==='psamt')PS.amtEdited=true;
+  else if(t.classList.contains('lgp')){LG.cands[+t.dataset.i].person=t.value;lgUpd()}
+  else if(t.classList.contains('lga')){const c=LG.cands[+t.dataset.i];c.amount=Math.round(Number(t.value))||0;if(c.amount>0)c.unk=false;else if(t.value==='')c.unk=true;lgUpd()}
+  else if(t.id==='lgt')LG.text=t.value;
+});
 
 /* ---------- 明細頁 ---------- */
 let lm=today().slice(0,7),lv='list',lq='',lsel='';
