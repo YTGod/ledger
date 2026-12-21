@@ -611,6 +611,47 @@ function shouBody(t){
   <label for="epp">誰還的</label><select id="epp" data-act="epp">${opts(o,t.person||'')}</select>
   <label for="et">收進哪個帳戶</label><select id="et">${opts(A,t.to)}</select>`;
 }
+/* ---------- 含別人的份（115.12.19.01-d）：一筆支出拆成「我的份」＋每人一筆代墊 ---------- */
+const othSum=t=>(t.oths||[]).reduce((s,p)=>s+(Math.round(Number(p.a))||0),0);
+function othBody(t){
+  const names=daiNames().slice(0,6),R=t.oths||[];
+  return `<label class="row" style="margin-top:12px"><input id="eoth" type="checkbox" data-act="eoth"${t.oth?' checked':''}> 含別人的份（先幫別人付，之後收回）</label>`+(t.oth?`<div id="othbox">
+  ${names.length?`<div class="chips" style="margin:6px 0 2px">${names.map(n=>`<button class="${R.some(p=>p.n.trim()===n)?'on':''}" data-act="ochip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+  ${R.map((p,i)=>`<div class="row prs" style="flex-wrap:nowrap"><input class="opn" data-i="${i}" value="${esc(p.n)}" placeholder="名字" autocomplete="off"><input class="opa" data-i="${i}" type="number" inputmode="numeric" value="${esc(p.a)}" placeholder="金額" style="width:100px;flex:none"><button class="btn ico" data-act="orm" data-i="${i}" aria-label="移除">${ic('x')}</button></div>`).join('')}
+  <div class="row" style="margin-top:6px"><button class="btn sm" data-act="oadd">${ic('plus')} 再加一人</button></div>
+  <div id="othsum" class="mute" style="margin-top:6px;font-size:14px"></div></div>`:'');
+}
+function othUpd(){
+  const t=window._ed,e=g('othsum');if(!e||!t)return;
+  const tot=Number(t.amount)||0,o=othSum(t),own=tot-o;
+  e.className=own<0?'low':'mute';
+  e.textContent=own<0?'別人的份加起來 '+money(o)+'，比總額 '+money(tot)+' 多':own===0?'別人的份 '+money(o)+'，沒有我自己的份（全部代墊）':'我的份 '+money(own)+'，別人的份 '+money(o);
+}
+function othAdd(t,name){
+  if(!t.oths)t.oths=[];
+  const first=!t.oths.length,a=first&&t.amount?String(Math.round(Number(t.amount)/2)):'';
+  const e=t.oths.find(p=>!p.n.trim());
+  if(e){e.n=name||'';if(!e.a&&first)e.a=a}else t.oths.push({n:name||'',a});
+}
+function saveWithOthers(t){
+  const tot=t.amount;
+  const R=(t.oths||[]).map(p=>({n:(p.n||'').trim(),a:Math.round(Number(p.a))||0,raw:String(p.a||'').trim()})).filter(p=>p.n||p.raw);
+  if(!R.length){toast('先填別人是誰、多少錢');return}
+  if(R.some(p=>!p.n)){toast('每一列都要填名字');return}
+  if(R.some(p=>p.a<=0)){toast('每個人都要填金額');return}
+  if(new Set(R.map(p=>p.n)).size<R.length){toast('名字不能重複');return}
+  if(t.from==='recv'){toast('付款帳戶不能是欠我錢');return}
+  const o=R.reduce((s,p)=>s+p.a,0),own=tot-o;
+  if(own<0){toast('別人的份加起來不能超過 '+money(tot));return}
+  addPeople(R.map(p=>p.n));
+  const recs=[];
+  if(own>0)recs.push(mkT({date:t.date,amount:own,type:'expense',from:t.from,to:'',cat:t.cat,sub:t.sub,fixed:!!t.fixed,est:!!t.est,jko:!!t.jko,sp:t.sp?Math.min(t.sp,own):0,oneoff:!!t.oneoff,pk:t.pk||'',note:t.note,ts:Date.now()}));
+  R.forEach((p,i)=>recs.push(mkT({type:'transfer',from:t.from,to:'recv',cat:'代墊',sub:p.n,note:t.note,date:t.date,amount:p.a,ts:Date.now()+1+i})));
+  recs.forEach(r=>S.txs.push(r));
+  const oth=R.map(p=>p.n+' '+money(p.a)).join('、');
+  save();closeSheet();render();
+  toast(own>0?'已記 我的份 '+money(own)+'＋代墊 '+oth:'已記 代墊 '+oth+'（沒有我自己的份）',()=>delTxs(recs.map(r=>r.id)));
+}
 function renderEntry(){
   const t=window._ed,A=S.accounts.map(a=>[a.id,a.name]),C=Object.keys(S.cats).map(c=>[c,c]);
   const fixedOn=t.fixed!=null?!!t.fixed:FIXEDSUB.includes(t.sub),dai=t.type==='dai',shou=t.type==='shou',std=!dai&&!shou;
@@ -632,11 +673,12 @@ function renderEntry(){
   <label>口袋（預備金、專款的支出不算每月預算）</label>${pkChips(t.pk||'','epk','epkc')}
   <label class="row" style="margin-top:6px"><input id="eo" type="checkbox"${t.oneoff?' checked':''}> 一次性</label>
   <label class="row" style="margin-top:6px"><input id="efx" type="checkbox"${fixedOn?' checked':''}> 固定支出</label>
-  <label class="row" style="margin-top:6px"><input id="eest" type="checkbox"${t.est?' checked':''}> 金額是估計的（補記總額）</label>`:''}
+  <label class="row" style="margin-top:6px"><input id="eest" type="checkbox"${t.est?' checked':''}> 金額是估計的（補記總額）</label>${t.isNew?othBody(t):''}`:''}
   <label for="en">備註</label><input id="en" value="${esc(t.note)}" placeholder="品項、店家">
   <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="esave">儲存</button>
   ${conv}
   ${t.isNew?'':'<button class="btn warn" style="width:100%;margin-top:10px" data-act="delcur">刪除這筆</button>'}`);
+  othUpd();
 }
 function readEntry(){
   const t=window._ed;
@@ -646,6 +688,7 @@ function readEntry(){
   if(g('eest'))t.est=g('eest').checked;if(g('eo'))t.oneoff=g('eo').checked;if(g('efx'))t.fixed=g('efx').checked;
   if(g('esp'))t.sp=g('esp').checked?(Number(g('espa').value)||Number(t.amount)||0):0;
   if(g('epp'))t.person=g('epp').value;
+  if(g('eoth')){t.oth=g('eoth').checked;document.querySelectorAll('.opn').forEach(e=>{t.oths[+e.dataset.i].n=e.value});document.querySelectorAll('.opa').forEach(e=>{t.oths[+e.dataset.i].a=e.value})}
 }
 const mkT=o=>({id:uid(),ts:Date.now(),cat:'',fixed:false,est:false,jko:false,sp:0,oneoff:false,pk:'',source:'手動',status:'ok',note:'',sub:'',...o});
 function delTxs(ids){S.txs=S.txs.filter(t=>!ids.includes(t.id));S.deleted=(S.deleted||[]).concat(ids).slice(-500);save();render()}
@@ -695,6 +738,7 @@ function saveEntry(){
   t.amount=Number(t.amount)||0;
   if(!t.amount){toast('先輸入金額');return}
   if(t.type==='transfer'&&t.from===t.to){toast('轉出和轉入不能是同一個帳戶');return}
+  if(t.isNew&&t.type==='expense'&&t.oth)return saveWithOthers(t);
   const rec={id:t.id||uid(),date:t.date,amount:t.amount,type:t.type,from:t.type==='income'?'':t.from,to:t.type==='expense'?'':t.to,cat:(t.type==='expense'||t.type==='income')?t.cat:'',sub:t.type==='expense'?t.sub:'',fixed:t.type==='expense'&&!!t.fixed,est:!!t.est,jko:t.type==='expense'&&!!t.jko,sp:t.type==='expense'?(t.sp||0):0,oneoff:t.type==='expense'&&!!t.oneoff,pk:t.type==='expense'?(t.pk||''):'',note:t.note,source:t.isNew?'手動':t.source,status:'ok'};
   if(t.isNew){
     rec.ts=Date.now();S.txs.push(rec);
@@ -1052,6 +1096,7 @@ function vList(){
 }
 document.addEventListener('input',e=>{
   if(e.target.id==='lq'){lq=e.target.value;g('lrows').innerHTML=listRows()}
+  else if(e.target.classList.contains('opa')){window._ed.oths[+e.target.dataset.i].a=e.target.value;othUpd()}
   else if(e.target.classList.contains('dpa')){window._ed.people[+e.target.dataset.i].a=e.target.value;updDaiTot()}
   else if(e.target.classList.contains('spa')){SP.people[+e.target.dataset.i].a=e.target.value;spUpd()}
 });
@@ -1120,6 +1165,10 @@ document.addEventListener('click',e=>{
   else if(a==='dadd'){const x=g('dpn').value;readEntry();addPerson(window._ed,x);renderEntry()}
   else if(a==='drm'){readEntry();window._ed.people.splice(+el.dataset.i,1);renderEntry()}
   else if(a==='dmode'){readEntry();const t=window._ed;t.mode=v;if(v==='own')t.people.forEach(p=>{if(!p.a&&t.amount)p.a=String(t.amount)});renderEntry()}
+  else if(a==='eoth'){readEntry();const t=window._ed;if(t.oth&&!(t.oths||[]).length)othAdd(t,'');renderEntry()}
+  else if(a==='ochip'){readEntry();const t=window._ed,i=(t.oths||[]).findIndex(p=>p.n.trim()===v);if(i>=0)t.oths.splice(i,1);else othAdd(t,v);if(!t.oths.length)othAdd(t,'');renderEntry()}
+  else if(a==='oadd'){readEntry();window._ed.oths.push({n:'',a:''});renderEntry()}
+  else if(a==='orm'){readEntry();const t=window._ed;t.oths.splice(+el.dataset.i,1);if(!t.oths.length)othAdd(t,'');renderEntry()}
   else if(a==='split')splitSheet(id);
   else if(a==='tocol')tocolSheet(id);
   else if(a==='spback'){const o=SP&&S.txs.find(x=>x.id===SP.id);SP=null;o?entrySheet(o):closeSheet()}
