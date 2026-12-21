@@ -360,7 +360,7 @@ function vHome(){
 let Q1=null;
 function quickSheet(p){
   const off=new Date().getHours()<5?-1:0;
-  Q1={p,amt:'',date:addDays(off),sp:false,pk:''};PADT=Q1;renderQuick();
+  Q1={p,amt:'',date:addDays(off),sp:false,pk:'',oth:false,oths:[],note:''};PADT=Q1;renderQuick();
 }
 function renderQuick(){
   const p=Q1.p,hasNote=!!p.note;
@@ -370,7 +370,8 @@ function renderQuick(){
   ${padHtml()}
   <div class="row" id="qchips" style="gap:6px;margin:0 0 10px">${[[0,'今天'],[-1,'昨天'],[-2,'前天']].map(([o,n])=>`<button class="btn sm${addDays(o)===Q1.date?' pri':''}" data-act="qd" data-d="${addDays(o)}">${n} ${addDays(o).slice(5).replace('-','/')}</button>`).join('')}<label class="row mute" style="margin:0 0 0 auto;gap:6px"><input id="qsp" type="checkbox"${Q1.sp?' checked':''}> 特別預算</label></div>
   <div class="row pkrow"><span class="mute">口袋</span>${pkChips(Q1.pk,'qpk','qpkc')}</div>
-  <button class="btn pri" style="width:100%;font-size:17px;min-height:52px" data-act="${hasNote?'qsave':'qnext'}">${hasNote?'儲存':'下一步，填備註'}</button>`);
+  <label class="row mute" style="margin:0 0 10px;gap:6px"><input id="qoth" type="checkbox"${Q1.oth?' checked':''}> 含別人的份（下一步填是誰、多少）</label>
+  <button class="btn pri" id="qgo" style="width:100%;font-size:17px;min-height:52px" data-act="${hasNote&&!Q1.oth?'qsave':'qnext'}">${hasNote&&!Q1.oth?'儲存':'下一步，填備註'}</button>`);
 }
 let PADT=null;
 const padHtml=()=>`<div class="pad">${['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(k=>`<button data-act="k" data-v="${k}" aria-label="${k==='⌫'?'倒退':k}">${k==='⌫'?ic('backspace'):k}</button>`).join('')}</div>`;
@@ -390,11 +391,14 @@ function recentNotes(cat){
 }
 function renderQuickNote(){
   const p=Q1.p,notes=recentNotes(p.cat);
+  Q1.amount=Number(Q1.amt)||0;
   openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${esc(p.name)}</b><button class="btn sm" data-act="close">取消</button></div>
   <div class="big">${money(Number(Q1.amt))}</div>
-  <label for="qn">備註（不填就用「${esc(p.name)}」）</label><input id="qn" placeholder="品項、店家" autocomplete="off">
-  ${notes.length?`<div class="mute" style="margin-top:10px">最近用過</div><div class="chips">${notes.map(n=>`<button data-act="qchip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+  <label for="qn">備註${p.note?'（這個快捷鍵固定用「'+esc(p.note)+'」）':'（不填就用「'+esc(p.name)+'」）'}</label><input id="qn" placeholder="品項、店家" autocomplete="off" value="${esc(p.note?'':Q1.note||'')}"${p.note?' disabled':''}>
+  ${notes.length&&!p.note?`<div class="mute" style="margin-top:10px">最近用過</div><div class="chips">${notes.map(n=>`<button data-act="qchip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+  ${othBody(Q1)}
   <div class="row" style="flex-wrap:nowrap;margin-top:8px"><button class="btn" style="flex:1" data-act="qback">上一步</button><button class="btn pri" style="flex:2;font-size:17px;min-height:52px" data-act="qsave">儲存</button></div>`);
+  othUpd();
 }
 function afterAdd(rec,label){
   save();closeSheet();render();
@@ -405,6 +409,10 @@ function doQuick(){
   if(!amt){toast('先輸入金額');return}
   const typed=g('qn')?g('qn').value.trim():'';
   const note=p.note?p.note:(typed||p.name);
+  if(g('eoth')){
+    othRead();
+    if(Q1.oth)return saveWithOthers({date:Q1.date,amount:amt,from:p.from,cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:Q1.sp?amt:0,fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',pk:Q1.pk||'',oths:Q1.oths});
+  }
   const rec={id:uid(),ts:Date.now(),date:Q1.date,amount:amt,type:'expense',from:p.from,to:'',cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:Q1.sp?amt:0,fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',status:'ok',pk:Q1.pk||''};
   S.txs.push(rec);afterAdd(rec,'已記 −'+money(amt));
 }
@@ -602,13 +610,37 @@ function daiBody(t){
   <div class="seg sm" style="margin-top:8px"><button class="${per?'on':''}" data-act="dmode" data-v="per">每人同額</button><button class="${per?'':'on'}" data-act="dmode" data-v="own">各自填</button></div>
   <div class="mute" id="dtot" style="margin-top:6px;font-size:14px">${P.length?'共 '+P.length+' 人，合計 '+money(daiTotal(t)):'還沒有加入對象'}</div>`;
 }
+/* 收回時勾選「還的是哪幾筆」：只在新增時出現；勾選合計會帶進金額，之後可以改小（部分收回） */
+function shouItems(t){
+  if(!t.isNew||!t.person)return {open:[],paid:[]};
+  const p=recvInfo().per.get(t.person);
+  return p?{open:p.open,paid:p.items.filter(x=>x.rem<=0&&x.amount>0)}:{open:[],paid:[]};
+}
+function shouPick(el){
+  const t=window._ed,I=shouItems(t),ck=[...document.querySelectorAll('.eck')];
+  if(el.id==='eall')ck.forEach(c=>{c.checked=el.checked});
+  t.sel=ck.filter(c=>c.checked).map(c=>c.dataset.id);
+  const a=g('eall');if(a)a.checked=ck.length>0&&ck.every(c=>c.checked);
+  const sum=I.open.filter(x=>t.sel.includes(x.id)).reduce((s,x)=>s+x.rem,0);
+  if(sum>0){t.amount=sum;t.amtAuto=false}
+  else{const R=recvInfo(),p=R.per.get(t.person);t.amount=Math.max(0,Math.round(p?p.out:0));t.amtAuto=true}
+  if(g('eamt'))g('eamt').textContent=money(Number(t.amount)||0);
+}
+function shouItemsHtml(t){
+  const I=shouItems(t);if(!I.open.length&&!I.paid.length)return '';
+  const sel=t.sel||[];
+  const row=(x,ck)=>`<label class="psit"${ck?'':' style="opacity:.55"'}>${ck?`<input type="checkbox" class="eck" data-id="${esc(x.id)}"${sel.includes(x.id)?' checked':''}>`:''}<span class="l"><b>${esc(x.note||(x.kind==='old'?'舊帳':'代墊'))}</b><span class="mute">${x.date?esc(shortD(x.date)):'沒有日期'}${x.kind==='old'?' · 舊帳':''}${ck&&x.rem<x.amount?' · 原 '+money(x.amount):''}</span></span><span class="amt">${money(ck?x.rem:x.amount)}</span></label>`;
+  return `${I.open.length?`<div class="row sp" style="margin-top:10px"><b>還的是哪幾筆（可不勾）</b><label class="row" style="margin:0;color:var(--ink);font-size:14px"><input type="checkbox" id="eall"${I.open.every(x=>sel.includes(x.id))?' checked':''}> 全選</label></div>${I.open.map(x=>row(x,true)).join('')}<div class="mute" style="font-size:13px">不勾就從最舊的一筆開始沖；勾了之後金額可以改小，只還一部分。</div>`:''}
+  ${I.paid.length?`<details style="margin-top:8px"><summary class="mute">已還 ${I.paid.length} 筆</summary>${I.paid.map(x=>row(x,false)).join('')}</details>`:''}`;
+}
 function shouBody(t){
   const R=recvInfo(),A=S.accounts.filter(a=>a.id!=='recv').map(a=>[a.id,a.name]);
   const o=R.list.map(p=>[p.n,p.n+'（待收 '+money(p.out)+'）']);
   o.push(['','舊帳（沒分人）'+(R.old>0?'（待收 '+money(R.old)+'）':'')]);
   if(t.person&&!R.list.some(p=>p.n===t.person))o.unshift([t.person,t.person+'（已還清）']);
-  return `<div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ed">日期</label><input id="ed" type="date" value="${esc(t.date)}"></div><div style="flex:1"><label>收回金額</label><button class="btn amtb" data-act="epad" aria-label="修改金額"><b class="amt">${money(Number(t.amount)||0)}</b>${ic('pencil-simple')}</button></div></div>
+  return `<div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ed">日期</label><input id="ed" type="date" value="${esc(t.date)}"></div><div style="flex:1"><label>收回金額</label><button class="btn amtb" data-act="epad" aria-label="修改金額"><b class="amt" id="eamt">${money(Number(t.amount)||0)}</b>${ic('pencil-simple')}</button></div></div>
   <label for="epp">誰還的</label><select id="epp" data-act="epp">${opts(o,t.person||'')}</select>
+  ${shouItemsHtml(t)}
   <label for="et">收進哪個帳戶</label><select id="et">${opts(A,t.to)}</select>`;
 }
 /* ---------- 含別人的份（115.12.19.01-d）：一筆支出拆成「我的份」＋每人一筆代墊 ---------- */
@@ -621,8 +653,12 @@ function othBody(t){
   <div class="row" style="margin-top:6px"><button class="btn sm" data-act="oadd">${ic('plus')} 再加一人</button></div>
   <div id="othsum" class="mute" style="margin-top:6px;font-size:14px"></div></div>`:'');
 }
+const othT=()=>g('qn')?Q1:window._ed; // 快捷鍵備註頁用 Q1，記一筆用 _ed
+const readOthRows=t=>{document.querySelectorAll('.opn').forEach(e=>{t.oths[+e.dataset.i].n=e.value});document.querySelectorAll('.opa').forEach(e=>{t.oths[+e.dataset.i].a=e.value})};
+function othRead(){if(g('qn')){Q1.note=g('qn').value;Q1.oth=g('eoth').checked;readOthRows(Q1)}else readEntry()}
+const othRedraw=()=>g('qn')?renderQuickNote():renderEntry();
 function othUpd(){
-  const t=window._ed,e=g('othsum');if(!e||!t)return;
+  const t=othT(),e=g('othsum');if(!e||!t)return;
   const tot=Number(t.amount)||0,o=othSum(t),own=tot-o;
   e.className=own<0?'low':'mute';
   e.textContent=own<0?'別人的份加起來 '+money(o)+'，比總額 '+money(tot)+' 多':own===0?'別人的份 '+money(o)+'，沒有我自己的份（全部代墊）':'我的份 '+money(own)+'，別人的份 '+money(o);
@@ -645,12 +681,24 @@ function saveWithOthers(t){
   if(own<0){toast('別人的份加起來不能超過 '+money(tot));return}
   addPeople(R.map(p=>p.n));
   const recs=[];
-  if(own>0)recs.push(mkT({date:t.date,amount:own,type:'expense',from:t.from,to:'',cat:t.cat,sub:t.sub,fixed:!!t.fixed,est:!!t.est,jko:!!t.jko,sp:t.sp?Math.min(t.sp,own):0,oneoff:!!t.oneoff,pk:t.pk||'',note:t.note,ts:Date.now()}));
-  R.forEach((p,i)=>recs.push(mkT({type:'transfer',from:t.from,to:'recv',cat:'代墊',sub:p.n,note:t.note,date:t.date,amount:p.a,ts:Date.now()+1+i})));
+  if(own>0)recs.push(mkT({date:t.date,amount:own,type:'expense',from:t.from,to:'',cat:t.cat,sub:t.sub,fixed:!!t.fixed,est:!!t.est,jko:!!t.jko,sp:t.sp?Math.min(t.sp,own):0,oneoff:!!t.oneoff,pk:t.pk||'',note:t.note,source:t.source||'手動',ts:Date.now()}));
+  R.forEach((p,i)=>recs.push(mkT({type:'transfer',from:t.from,to:'recv',cat:'代墊',sub:p.n,note:t.note,date:t.date,amount:p.a,source:t.source||'手動',ts:Date.now()+1+i})));
   recs.forEach(r=>S.txs.push(r));
   const oth=R.map(p=>p.n+' '+money(p.a)).join('、');
   save();closeSheet();render();
   toast(own>0?'已記 我的份 '+money(own)+'＋代墊 '+oth:'已記 代墊 '+oth+'（沒有我自己的份）',()=>delTxs(recs.map(r=>r.id)));
+}
+/* 記一筆的「最近用過」備註：同類型、同分類（有選子分類就同子分類）用過的備註，新的在前，最多 6 個 */
+function enChips(type,cat,sub){
+  if(type!=='expense'&&type!=='income')return '';
+  const seen=new Set(),out=[],L=ledger().list;
+  for(let i=L.length-1;i>=0&&out.length<6;i--){
+    const t=L[i];
+    if(t.type!==type||t.cat!==cat||(sub&&t.sub!==sub)||t.source==='對帳')continue;
+    const n=(t.note||'').trim();if(!n||seen.has(n))continue;
+    seen.add(n);out.push(n);
+  }
+  return out.length?`<div class="mute" style="margin-top:8px">最近用過</div><div class="chips">${out.map(n=>`<button data-act="enchip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:'';
 }
 function renderEntry(){
   const t=window._ed,A=S.accounts.map(a=>[a.id,a.name]),C=Object.keys(S.cats).map(c=>[c,c]);
@@ -674,7 +722,7 @@ function renderEntry(){
   <label class="row" style="margin-top:6px"><input id="eo" type="checkbox"${t.oneoff?' checked':''}> 一次性</label>
   <label class="row" style="margin-top:6px"><input id="efx" type="checkbox"${fixedOn?' checked':''}> 固定支出</label>
   <label class="row" style="margin-top:6px"><input id="eest" type="checkbox"${t.est?' checked':''}> 金額是估計的（補記總額）</label>${t.isNew?othBody(t):''}`:''}
-  <label for="en">備註</label><input id="en" value="${esc(t.note)}" placeholder="品項、店家">
+  <label for="en">備註</label><input id="en" value="${esc(t.note)}" placeholder="品項、店家"><div id="enchips">${enChips(t.type,t.cat,t.sub)}</div>
   <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="esave">儲存</button>
   ${conv}
   ${t.isNew?'':'<button class="btn warn" style="width:100%;margin-top:10px" data-act="delcur">刪除這筆</button>'}`);
@@ -688,7 +736,7 @@ function readEntry(){
   if(g('eest'))t.est=g('eest').checked;if(g('eo'))t.oneoff=g('eo').checked;if(g('efx'))t.fixed=g('efx').checked;
   if(g('esp'))t.sp=g('esp').checked?(Number(g('espa').value)||Number(t.amount)||0):0;
   if(g('epp'))t.person=g('epp').value;
-  if(g('eoth')){t.oth=g('eoth').checked;document.querySelectorAll('.opn').forEach(e=>{t.oths[+e.dataset.i].n=e.value});document.querySelectorAll('.opa').forEach(e=>{t.oths[+e.dataset.i].a=e.value})}
+  if(g('eoth')){t.oth=g('eoth').checked;readOthRows(t)}
 }
 const mkT=o=>({id:uid(),ts:Date.now(),cat:'',fixed:false,est:false,jko:false,sp:0,oneoff:false,pk:'',source:'手動',status:'ok',note:'',sub:'',...o});
 function delTxs(ids){S.txs=S.txs.filter(t=>!ids.includes(t.id));S.deleted=(S.deleted||[]).concat(ids).slice(-500);save();render()}
@@ -723,6 +771,11 @@ function saveShou(){
   if(!t.to||t.to==='recv'){toast('請選收款帳戶');return}
   const who=(t.person||'').trim();
   const rec=mkT({id:t.id||uid(),date:t.date,amount:t.amount,type:'transfer',from:'recv',to:t.to,cat:'收回',sub:who,note:t.note,source:t.isNew?'手動':t.source});
+  if(t.isNew&&who&&(t.sel||[]).length){
+    const sel=shouItems(t).open.filter(x=>t.sel.includes(x.id)),tot=sel.reduce((s,x)=>s+x.rem,0);
+    if(t.amount>tot){toast('金額不能超過勾選合計 '+money(tot));return}
+    const r=mkRef(allocSel(sel,t.amount));if(r)rec.ref=r;
+  }
   addPeople([who]);
   if(t.isNew){S.txs.push(rec);afterAdd(rec,'已收回 '+money(t.amount)+(who?'（'+who+'）':''))}
   else{
@@ -878,6 +931,12 @@ function psUpd(){
   if(!PS.amtEdited)g('psamt').value=tot||'';
   const all=g('psall');if(all)all.checked=D.open.length>0&&D.open.every(x=>PS.sel.has(x.id));
 }
+/* 把收回金額照順序（最舊的先）分到勾選的項目：[{id,a}]，給 mkRef 用 */
+function allocSel(sel,amt){
+  let left=amt;const al=[];
+  for(const x of sel){if(left<=0)break;const m=Math.min(left,x.rem);al.push({id:x.id,a:m});left-=m}
+  return al;
+}
 function psCollect(){
   const D=personData(PS.name),sel=D.open.filter(x=>PS.sel.has(x.id));
   if(!sel.length){toast('先勾選要收回的項目');return}
@@ -886,8 +945,7 @@ function psCollect(){
   if(amt>tot){toast('金額不能超過勾選合計 '+money(tot));return}
   const wal=g('psw').value,date=g('psd').value||today();
   if(!wal||wal==='recv'){toast('請選收款帳戶');return}
-  let left=amt;const al=[];
-  for(const x of sel){if(left<=0)break;const m=Math.min(left,x.rem);al.push({id:x.id,a:m});left-=m}
+  const al=allocSel(sel,amt);
   const rec=mkT({date,amount:amt,type:'transfer',from:'recv',to:wal,cat:'收回',sub:PS.name,ref:PS.name===''?'':mkRef(al)});
   if(!rec.ref)delete rec.ref;
   S.txs.push(rec);addPeople([PS.name]);
@@ -1096,7 +1154,7 @@ function vList(){
 }
 document.addEventListener('input',e=>{
   if(e.target.id==='lq'){lq=e.target.value;g('lrows').innerHTML=listRows()}
-  else if(e.target.classList.contains('opa')){window._ed.oths[+e.target.dataset.i].a=e.target.value;othUpd()}
+  else if(e.target.classList.contains('opa')){othT().oths[+e.target.dataset.i].a=e.target.value;othUpd()}
   else if(e.target.classList.contains('dpa')){window._ed.people[+e.target.dataset.i].a=e.target.value;updDaiTot()}
   else if(e.target.classList.contains('spa')){SP.people[+e.target.dataset.i].a=e.target.value;spUpd()}
 });
@@ -1136,9 +1194,10 @@ document.addEventListener('click',e=>{
   else if(a==='k')qkey(v);
   else if(a==='quick')quickSheet(S.presets.find(p=>p.id===id));
   else if(a==='qd'){Q1.date=el.dataset.d;document.querySelectorAll('#qchips [data-act=qd]').forEach(b=>b.classList.toggle('pri',b===el))}
-  else if(a==='qnext'){if(!Number(Q1.amt)){toast('先輸入金額');return}Q1.sp=!!(g('qsp')&&g('qsp').checked);renderQuickNote()}
-  else if(a==='qback'){renderQuick()}
-  else if(a==='qchip'){const n=g('qn');n.value=v;if(document.activeElement===n)n.blur()}
+  else if(a==='qnext'){if(!Number(Q1.amt)){toast('先輸入金額');return}Q1.sp=!!(g('qsp')&&g('qsp').checked);if(g('qoth'))Q1.oth=g('qoth').checked;Q1.amount=Number(Q1.amt);if(Q1.oth&&!Q1.oths.length)othAdd(Q1,'');renderQuickNote()}
+  else if(a==='qback'){if(g('eoth'))othRead();renderQuick()}
+  else if(a==='qchip'){const n=g('qn');n.value=v;Q1.note=v;if(document.activeElement===n)n.blur()}
+  else if(a==='enchip'){const n=g('en');n.value=v;if(document.activeElement===n)n.blur()}
   else if(a==='qpk'){Q1.pk=v;el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('pri',b===el))}
   else if(a==='epk'){window._ed.pk=v;el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('pri',b===el))}
   else if(a==='epad'){readEntry();const t=window._ed;PADT={amt:t.amount&&!t.amtAuto?String(Math.round(Number(t.amount))):''};t.padBack=true;renderEntryPad()}
@@ -1165,10 +1224,10 @@ document.addEventListener('click',e=>{
   else if(a==='dadd'){const x=g('dpn').value;readEntry();addPerson(window._ed,x);renderEntry()}
   else if(a==='drm'){readEntry();window._ed.people.splice(+el.dataset.i,1);renderEntry()}
   else if(a==='dmode'){readEntry();const t=window._ed;t.mode=v;if(v==='own')t.people.forEach(p=>{if(!p.a&&t.amount)p.a=String(t.amount)});renderEntry()}
-  else if(a==='eoth'){readEntry();const t=window._ed;if(t.oth&&!(t.oths||[]).length)othAdd(t,'');renderEntry()}
-  else if(a==='ochip'){readEntry();const t=window._ed,i=(t.oths||[]).findIndex(p=>p.n.trim()===v);if(i>=0)t.oths.splice(i,1);else othAdd(t,v);if(!t.oths.length)othAdd(t,'');renderEntry()}
-  else if(a==='oadd'){readEntry();window._ed.oths.push({n:'',a:''});renderEntry()}
-  else if(a==='orm'){readEntry();const t=window._ed;t.oths.splice(+el.dataset.i,1);if(!t.oths.length)othAdd(t,'');renderEntry()}
+  else if(a==='eoth'){othRead();const t=othT();if(t.oth&&!(t.oths||[]).length)othAdd(t,'');othRedraw()}
+  else if(a==='ochip'){othRead();const t=othT(),i=(t.oths||[]).findIndex(p=>p.n.trim()===v);if(i>=0)t.oths.splice(i,1);else othAdd(t,v);if(!t.oths.length)othAdd(t,'');othRedraw()}
+  else if(a==='oadd'){othRead();othT().oths.push({n:'',a:''});othRedraw()}
+  else if(a==='orm'){othRead();const t=othT();t.oths.splice(+el.dataset.i,1);if(!t.oths.length)othAdd(t,'');othRedraw()}
   else if(a==='split')splitSheet(id);
   else if(a==='tocol')tocolSheet(id);
   else if(a==='spback'){const o=SP&&S.txs.find(x=>x.id===SP.id);SP=null;o?entrySheet(o):closeSheet()}
@@ -1233,8 +1292,10 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.act==='ecat'){readEntry();window._ed.sub='';window._ed.fixed=null;renderEntry()}
-  else if(t.id==='epp'){readEntry();const e=window._ed;if(e.amtAuto){const R=recvInfo(),p=e.person===''?null:R.per.get(e.person);e.amount=Math.max(0,Math.round(e.person===''?R.old:(p?p.out:0)))}renderEntry()}
-  else if(t.id==='es'){const c=g('efx');if(c)c.checked=FIXEDSUB.includes(t.value)}
+  else if(t.id==='epp'){readEntry();const e=window._ed;e.sel=[];if(e.amtAuto){const R=recvInfo(),p=e.person===''?null:R.per.get(e.person);e.amount=Math.max(0,Math.round(e.person===''?R.old:(p?p.out:0)))}renderEntry()}
+  else if(t.id==='es'){const c=g('efx');if(c)c.checked=FIXEDSUB.includes(t.value);const ch=g('enchips');if(ch&&g('ec'))ch.innerHTML=enChips(window._ed.type,g('ec').value,t.value)}
+  else if(t.id==='qoth'){Q1.oth=t.checked;const b=g('qgo'),direct=Q1.p.note&&!t.checked;b.dataset.act=direct?'qsave':'qnext';b.textContent=direct?'儲存':'下一步，填備註'}
+  else if(t.classList.contains('eck')||t.id==='eall')shouPick(t)
   else if(t.dataset.act==='pcat'){g('ps').innerHTML=subOpts(t.value,'')}
   else if(t.id==='esp'){const b=g('spbox');b.style.display=t.checked?'block':'none';const x=g('espa');if(t.checked&&!x.value)x.value=window._ed.amount||''}
 });
