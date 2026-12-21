@@ -362,6 +362,9 @@ function quickSheet(p){
   const off=new Date().getHours()<5?-1:0;
   Q1={p,amt:'',date:addDays(off),sp:false,pk:'',oth:false,oths:[],note:''};PADT=Q1;renderQuick();
 }
+// 快捷鍵勾「女朋友」：花在她身上的金額，沒填就是一半，最多整筆
+function qspRead(){if(g('qsp'))Q1.sp=g('qsp').checked;const e=g('qspa');if(e)Q1.spa=e.value.trim()}
+function qspAmt(amt){if(!Q1.sp)return 0;const v=Math.round(Number(Q1.spa));return v>0?Math.min(v,amt):Math.round(amt/2)}
 function renderQuick(){
   const p=Q1.p,hasNote=!!p.note;
   openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${esc(p.name)}</b><button class="btn sm" data-act="close">取消</button></div>
@@ -369,6 +372,7 @@ function renderQuick(){
   <div id="qa" class="big">$${Q1.amt?Number(Q1.amt).toLocaleString('en-US'):'0'}</div>
   ${padHtml()}
   <div class="row" id="qchips" style="gap:6px;margin:0 0 10px">${[[0,'今天'],[-1,'昨天'],[-2,'前天']].map(([o,n])=>`<button class="btn sm${addDays(o)===Q1.date?' pri':''}" data-act="qd" data-d="${addDays(o)}">${n} ${addDays(o).slice(5).replace('-','/')}</button>`).join('')}<label class="row mute" style="margin:0 0 0 auto;gap:6px"><input id="qsp" type="checkbox"${Q1.sp?' checked':''}> 女朋友</label></div>
+  <div id="qspbox" class="row" style="display:${Q1.sp?'flex':'none'};flex-wrap:nowrap;gap:8px;align-items:center;margin:0 0 10px"><span class="mute" style="white-space:nowrap">花在她身上</span><input id="qspa" type="number" inputmode="numeric" placeholder="一半" value="${Q1.spa||''}" style="flex:1;min-width:0"><button class="btn sm" data-act="qsphalf">一半</button><button class="btn sm" data-act="qspall">全部</button></div>
   <div class="row pkrow"><span class="mute">口袋</span>${pkChips(Q1.pk,'qpk','qpkc')}</div>
   <label class="row mute" style="margin:0 0 10px;gap:6px"><input id="qoth" type="checkbox"${Q1.oth?' checked':''}> 含別人的份（下一步填是誰、多少）</label>
   <button class="btn pri" id="qgo" style="width:100%;font-size:17px;min-height:52px" data-act="${hasNote&&!Q1.oth?'qsave':'qnext'}">${hasNote&&!Q1.oth?'儲存':'下一步，填備註'}</button>`);
@@ -411,9 +415,9 @@ function doQuick(){
   const note=p.note?p.note:(typed||p.name);
   if(g('eoth')){
     othRead();
-    if(Q1.oth)return saveWithOthers({date:Q1.date,amount:amt,from:p.from,cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:Q1.sp?amt:0,fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',pk:Q1.pk||'',oths:Q1.oths});
+    if(Q1.oth)return saveWithOthers({date:Q1.date,amount:amt,from:p.from,cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:qspAmt(amt),fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',pk:Q1.pk||'',oths:Q1.oths});
   }
-  const rec={id:uid(),ts:Date.now(),date:Q1.date,amount:amt,type:'expense',from:p.from,to:'',cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:Q1.sp?amt:0,fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',status:'ok',pk:Q1.pk||''};
+  const rec={id:uid(),ts:Date.now(),date:Q1.date,amount:amt,type:'expense',from:p.from,to:'',cat:p.cat,sub:p.sub||'',jko:!!p.jko,sp:qspAmt(amt),fixed:FIXEDSUB.includes(p.sub),est:false,note,source:'快捷',status:'ok',pk:Q1.pk||''};
   S.txs.push(rec);afterAdd(rec,'已記 −'+money(amt));
 }
 function qkey(v){
@@ -1194,7 +1198,7 @@ document.addEventListener('click',e=>{
   else if(a==='k')qkey(v);
   else if(a==='quick')quickSheet(S.presets.find(p=>p.id===id));
   else if(a==='qd'){Q1.date=el.dataset.d;document.querySelectorAll('#qchips [data-act=qd]').forEach(b=>b.classList.toggle('pri',b===el))}
-  else if(a==='qnext'){if(!Number(Q1.amt)){toast('先輸入金額');return}Q1.sp=!!(g('qsp')&&g('qsp').checked);if(g('qoth'))Q1.oth=g('qoth').checked;Q1.amount=Number(Q1.amt);if(Q1.oth&&!Q1.oths.length)othAdd(Q1,'');renderQuickNote()}
+  else if(a==='qnext'){if(!Number(Q1.amt)){toast('先輸入金額');return}qspRead();if(g('qoth'))Q1.oth=g('qoth').checked;Q1.amount=Number(Q1.amt);if(Q1.oth&&!Q1.oths.length)othAdd(Q1,'');renderQuickNote()}
   else if(a==='qback'){if(g('eoth'))othRead();renderQuick()}
   else if(a==='qchip'){const n=g('qn');n.value=v;Q1.note=v;if(document.activeElement===n)n.blur()}
   else if(a==='enchip'){const n=g('en');n.value=v;if(document.activeElement===n)n.blur()}
@@ -1203,7 +1207,9 @@ document.addEventListener('click',e=>{
   else if(a==='epad'){readEntry();const t=window._ed;PADT={amt:t.amount&&!t.amtAuto?String(Math.round(Number(t.amount))):''};t.padBack=true;renderEntryPad()}
   else if(a==='eback'){window._ed.padBack=false;renderEntry()}
   else if(a==='enext'){if(!Number(PADT.amt)){toast('先輸入金額');return}const t=window._ed;t.amount=Number(PADT.amt);t.padBack=false;t.amtAuto=false;renderEntry()}
-  else if(a==='qsave'){if(g('qsp'))Q1.sp=g('qsp').checked;doQuick()}
+  else if(a==='qsave'){qspRead();doQuick()}
+  else if(a==='qsphalf'){const e=g('qspa');if(e){e.value='';Q1.spa=''}}
+  else if(a==='qspall'){const e=g('qspa'),v=Number(Q1.amt)||0;if(e&&v){e.value=String(v);Q1.spa=String(v)}}
   else if(a==='undo'){if(toastSwiped){toastSwiped=false;return}const f=_undo;hideToast();f&&f();toast('已復原')}
   else if(a==='entry')entrySheet();
   else if(a==='income')entrySheet(null,'income');
@@ -1291,7 +1297,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t.dataset.act==='ecat'){readEntry();window._ed.sub='';window._ed.fixed=null;renderEntry()}
+  if(t.id==='qsp'){Q1.sp=t.checked;const b=g('qspbox');if(b)b.style.display=t.checked?'flex':'none'}
+  else if(t.dataset.act==='ecat'){readEntry();window._ed.sub='';window._ed.fixed=null;renderEntry()}
   else if(t.id==='epp'){readEntry();const e=window._ed;e.sel=[];if(e.amtAuto){const R=recvInfo(),p=e.person===''?null:R.per.get(e.person);e.amount=Math.max(0,Math.round(e.person===''?R.old:(p?p.out:0)))}renderEntry()}
   else if(t.id==='es'){const c=g('efx');if(c)c.checked=FIXEDSUB.includes(t.value);const ch=g('enchips');if(ch&&g('ec'))ch.innerHTML=enChips(window._ed.type,g('ec').value,t.value)}
   else if(t.id==='qoth'){Q1.oth=t.checked;const b=g('qgo'),direct=Q1.p.note&&!t.checked;b.dataset.act=direct?'qsave':'qnext';b.textContent=direct?'儲存':'下一步，填備註'}
