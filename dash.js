@@ -65,8 +65,20 @@ function accNewSheet(){
   ${resFields({})}
   <button class="btn pri" style="width:100%;margin-top:16px;min-height:50px" data-act="ansave">新增</button>`);
 }
+function autopaySheet(a){
+  const p=a.autopay,v=p||{from:'esun',close:7,due:22};
+  const froms=S.accounts.filter(x=>grpOf(x)!=='debt');
+  openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${esc(a.name)}　自動扣款</b><button class="btn sm" data-act="close">取消</button></div>
+  <div class="mute" style="margin-top:6px">每月扣款日自動記一筆轉帳，金額＝結帳日那天的卡費欠款。</div>
+  <label class="row" style="margin-top:12px"><input id="ap_on" type="checkbox"${p?' checked':''}> 自動扣款</label>
+  <div id="ap_box" style="display:${p?'block':'none'}"><label for="ap_from">扣款帳戶</label><select id="ap_from">${froms.map(x=>`<option value="${esc(x.id)}"${x.id===v.from?' selected':''}>${esc(x.name)}</option>`).join('')}</select>
+  <div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ap_close">結帳日</label><input id="ap_close" type="number" inputmode="numeric" min="1" max="28" value="${v.close}"></div><div style="flex:1"><label for="ap_due">扣款日</label><input id="ap_due" type="number" inputmode="numeric" min="1" max="31" value="${v.due}"></div></div></div>
+  <button class="btn pri" style="width:100%;margin-top:16px;min-height:50px" data-act="arsave" data-id="${esc(a.id)}">儲存</button>`);
+}
+document.addEventListener('change',e=>{if(e.target.id==='ap_on')g('ap_box').style.display=e.target.checked?'block':'none'});
 function accResSheet(id){
   const a=S.accounts.find(x=>x.id===id);
+  if(isCard(a))return autopaySheet(a);
   openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${esc(a.name)}　預備金設定</b><button class="btn sm" data-act="close">取消</button></div>
   <div class="mute" style="margin-top:6px">預備金帳戶會在帳戶頁與儀表板顯示進度，餘額低於底線會用警示色。</div>
   ${resFields(a)}
@@ -176,9 +188,9 @@ function vAcctDetail(id){
   const [Y,M]=adm.split('-');
   return `<div class="row" style="flex-wrap:nowrap;gap:0;margin-bottom:4px"><button class="btn ico" data-act="aback" aria-label="返回帳戶">${ic('caret-left')}</button><h1 style="margin:0 0 0 4px">${esc(a.name)}</h1></div>
   <div class="card"><div class="mute">${isR?'待收合計':'目前餘額'}</div><div class="amt" style="font-size:34px">${money(w.end)}</div>${isR?`<div class="mute">其中舊帳 ${money(R.old)}</div>`:''}
-  <div class="row sp"><span class="mute">本月流入 <b class="pos">+${money(inn).replace('−','')}</b></span><span class="mute">本月流出 <b>−${money(out).replace('−','')}</b></span></div>${a.reserve?resBar(w.end,a):''}</div>
+  <div class="row sp"><span class="mute">本月流入 <b class="pos">+${money(inn).replace('−','')}</b></span><span class="mute">本月流出 <b>−${money(out).replace('−','')}</b></span></div>${a.reserve?resBar(w.end,a):''}${a.autopay&&isCard(a)?`<div class="mute">自動扣款：每月 ${a.autopay.due} 日從 ${esc(acct(a.autopay.from))} 扣</div>`:''}</div>
   ${isR?recvBlock(R):''}
-  <div class="row" style="gap:8px">${id==='cash'?`<button class="btn" style="flex:1" data-act="wallet">對錢包</button>`:''}<button class="btn" style="flex:1" data-act="setopen" data-id="${esc(id)}">改起始金額</button><button class="btn" style="flex:1" data-act="atransfer" data-id="${esc(id)}">${ic('swap')} 轉帳</button><button class="btn" style="flex:1" data-act="ares" data-id="${esc(id)}">${ic('shield-check')} ${a.reserve?'預備金設定':'設為預備金'}</button></div>
+  <div class="row" style="gap:8px">${id==='cash'?`<button class="btn" style="flex:1" data-act="wallet">對錢包</button>`:''}<button class="btn" style="flex:1" data-act="setopen" data-id="${esc(id)}">改起始金額</button><button class="btn" style="flex:1" data-act="atransfer" data-id="${esc(id)}">${ic('swap')} 轉帳</button><button class="btn" style="flex:1" data-act="ares" data-id="${esc(id)}">${isCard(a)?'自動扣款':ic('shield-check')+' '+(a.reserve?'預備金設定':'設為預備金')}</button></div>
   <div class="card"><div class="sec-t">餘額走勢</div><div class="sec-s">近 90 天每日餘額</div>${accChart(accSeries(w,90))}</div>
   <div class="mhead"><button class="btn ico" data-act="adm" data-v="-1" aria-label="上個月">${ic('caret-left')}</button><h1>${Y}年${+M}月</h1><button class="btn ico" data-act="adm" data-v="1" aria-label="下個月">${ic('caret-right')}</button></div>
   ${list}`;
@@ -204,6 +216,13 @@ document.addEventListener('click',e=>{
   else if(a==='ares')accResSheet(id);
   else if(a==='arsave'){
     const ac=S.accounts.find(x=>x.id===id);if(!ac)return;
+    if(isCard(ac)){
+      if(g('ap_on').checked){
+        const day=(el,max,def)=>Math.min(max,Math.max(1,Math.round(Number(g(el).value))||def));
+        ac.autopay={from:g('ap_from').value,close:day('ap_close',28,7),due:day('ap_due',31,22),since:(ac.autopay&&ac.autopay.since)||today()};
+      }else delete ac.autopay;
+      save();closeSheet();render();runAutopay();return;
+    }
     if(g('an_r').checked){ac.reserve=true;ac.floor=Number(g('an_f').value)||0;ac.target=Number(g('an_t').value)||0}
     else{delete ac.reserve;delete ac.floor;delete ac.target}
     save();closeSheet();render();

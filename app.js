@@ -142,6 +142,7 @@ async function pull(){
     const srv=JSON.parse(r.state);
     if(isDirty()){mergeFrom(srv);persist();markSynced();render();push()}
     else{S=srv;ensureS();touch();if(migrate())save();else persist();markSynced();setStat('ok');render()}
+    runAutopay();
     checkNotices();
   }catch(e){syncErr(e,pull)}
 }
@@ -213,6 +214,45 @@ function ledger(){
 const balances=()=>ledger().end;
 const pending=()=>S.txs.filter(t=>t.status==='pending');
 const sumA=l=>l.reduce((s,t)=>s+t.amount,0);
+
+/* ---------- 信用卡自動扣款 ----------
+   ac.autopay={from,close 結帳日,due 扣款日,since 開啟日}。到了扣款日自動記一筆轉帳，金額＝結帳日那天的欠款。
+   id 固定為 ap-<卡>-<年月>：兩台裝置各建一次也會被 mergeFrom 去重，刪掉的（S.deleted）不重建。 */
+const isCard=a=>grpOf(a)==='debt'&&a.id!=='recv'&&a.id!=='owe';
+const dayIn=(m,d)=>m+'-'+pad2(Math.min(d,new Date(+m.slice(0,4),+m.slice(5),0).getDate())); // 超過月底就用月底
+function balAt(id,date){ // 某天結束時的餘額；直接掃 S.txs，不用 ledger() 的快取
+  let v=(S.accounts.find(a=>a.id===id)||{}).open||0;
+  S.txs.forEach(t=>{
+    if(t.status!=='ok'||t.date>date)return;
+    if(t.type==='expense'){if(t.from===id)v-=t.amount}
+    else if(t.type==='income'){if(t.to===id)v+=t.amount}
+    else if(t.type==='transfer'){if(t.from===id)v-=t.amount;if(t.to===id)v+=t.amount}
+    else if(t.type==='adjust'){if(t.from===id)v+=t.amount}
+  });
+  return v;
+}
+function runAutopay(){
+  if(!S.txs.some(t=>t.status==='ok'))return; // 資料還沒載入
+  const td=today(),made=[];
+  S.accounts.forEach(a=>{
+    const p=a.autopay;
+    if(!p||!isCard(a)||!/^\d{4}-\d{2}-\d{2}$/.test(p.since)||!(p.close>=1)||!(p.due>=1)||!S.accounts.some(x=>x.id===p.from))return;
+    for(let m=p.since.slice(0,7);m<=td.slice(0,7);m=shiftM(m,1)){
+      const due=dayIn(m,p.due);
+      if(due<p.since||due>td)continue;
+      const id='ap-'+a.id+'-'+m;
+      if(S.txs.some(t=>t.id===id)||(S.deleted||[]).includes(id))continue;
+      const close=dayIn(p.close<p.due?m:shiftM(m,-1),p.close);
+      if(S.txs.some(t=>t.status==='ok'&&t.type==='transfer'&&t.to===a.id&&t.date>close&&t.date<=due))continue; // 這期已手動記過
+      const amt=Math.round(-balAt(a.id,close));
+      if(!(amt>0))continue;
+      const rec=mkT({id,date:due,type:'transfer',amount:amt,from:p.from,to:a.id,note:'自動扣款：'+a.name+' '+(+close.slice(5,7))+'月帳單',source:'auto'});
+      S.txs.push(rec);made.push(rec);
+    }
+  });
+  if(!made.length)return;
+  save();render();toast('已自動記繳卡費 '+money(sumA(made))+'，記得和帳單核對');
+}
 const isLifeT=t=>t.type==='expense'&&t.cat!=='墊款'&&t.cat!=='投資';
 /* ---------- 代墊與收回（欠我錢）----------
    代墊 = 轉帳：付款帳戶 → 欠我錢（cat 代墊，sub 人名）。收回 = 轉帳：欠我錢 → 收款帳戶（cat 收回，sub 人名；沒分人的舊帳 sub 為空）。
@@ -1314,7 +1354,7 @@ async function loadDemo(){
     if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json();
     S=defaults();S.accounts.forEach(a=>{if(d.open&&d.open[a.id]!=null)a.open=d.open[a.id]});
-    S.txs=d.txs||[];ensureS();migrate();touch();persist();render();checkNotices();
+    S.txs=d.txs||[];ensureS();migrate();touch();persist();render();runAutopay();checkNotices();
   }catch(e){window._demoErr='找不到示範資料 dev-data.json（這個檔案只在你的電腦上）';showBars()}
 }
 function registerSW(){
@@ -1327,7 +1367,9 @@ function registerSW(){
   navigator.serviceWorker.register('./sw.js').then(r=>{window._swReg=r}).catch(e=>console.error('SW 註冊失敗',e));
 }
 function boot(){
-  render();registerSW();checkNotices();
+  render();registerSW();
+  if(!hasApi())runAutopay(); // 有雲端時等 pull() 讀到最新資料再跑
+  checkNotices();
   const q=QUICK&&S.presets.find(x=>x.name===QUICK);if(q)quickSheet(q);
   if(DEMO){if(freshState||!S.txs.length)loadDemo();return}
   if(!hasApi()){if(!cfg.skip&&!q)settingsSheet();return}
