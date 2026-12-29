@@ -441,7 +441,19 @@ function donutSvg(cats,tot){
   s+=`<text x="${cx}" y="${cy-3}" text-anchor="middle" class="ax">共花</text><text x="${cx}" y="${cy+14}" text-anchor="middle" class="dc">${money(tot)}</text></svg>`;
   return s;
 }
+/* 女朋友的錢（sp）跟預算一樣算進娛樂購物：非娛樂購物的支出拆成「自己的份」＋「娛樂購物／女朋友」兩列（同 id，點了編輯原紀錄） */
+function spSplit(L){
+  const o=[];
+  L.forEach(t=>{
+    const sp=t.type==='expense'&&t.cat!=='娛樂購物'?Math.min(Number(t.sp)||0,t.amount):0;
+    if(!sp){o.push(t);return}
+    if(t.amount-sp>0)o.push(Object.assign({},t,{amount:t.amount-sp,sp:0,_spOut:sp}));
+    o.push(Object.assign({},t,{cat:'娛樂購物',sub:'女朋友',amount:sp,_src:t.cat}));
+  });
+  return o;
+}
 function shareHtml(L){
+  L=spSplit(L);
   const tot=sumA(L);
   if(!tot)return `<div class="card"><div class="sec-t">花在哪（占比）</div><div class="mute">這個月沒有紀錄</div></div>`;
   const by={};L.forEach(t=>by[t.cat]=(by[t.cat]||0)+t.amount);
@@ -470,8 +482,8 @@ function compareHtml(OK,curM,L){
   if(!pm.length)return `<div class="card">${head}<div class="mute">前面還沒有月份可以比</div></div>`;
   const inD=t=>+t.date.slice(8)<=e;
   const cur={},avg={};
-  L.filter(inD).forEach(t=>cur[t.cat]=(cur[t.cat]||0)+t.amount);
-  pm.forEach(m=>lifeOf(OK,m).filter(inD).forEach(t=>avg[t.cat]=(avg[t.cat]||0)+t.amount/pm.length));
+  spSplit(L.filter(inD)).forEach(t=>cur[t.cat]=(cur[t.cat]||0)+t.amount);
+  pm.forEach(m=>spSplit(lifeOf(OK,m).filter(inD)).forEach(t=>avg[t.cat]=(avg[t.cat]||0)+t.amount/pm.length));
   const names=[...new Set([...Object.keys(cur),...Object.keys(avg)])];
   const rows=names.map(k=>({k,c:cur[k]||0,a:avg[k]||0,d:(cur[k]||0)-(avg[k]||0)})).filter(r=>Math.round(r.c)||Math.round(r.a)).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
   const m2=Math.max(1,...rows.map(r=>Math.abs(r.d)));

@@ -324,7 +324,7 @@ function txRow(t,o){
   const sub=t.type==='adjust'?'餘額調整 · '+acct(t.from):dai?'代墊 '+who+' · '+acct(t.from)+' → '+acct(t.to):shou?'收回 '+(who||'舊帳')+' · '+acct(t.from)+' → '+acct(t.to):t.type==='transfer'?acct(t.from)+' → '+acct(t.to):t.type==='income'?(t.cat||'收入')+' · '+acct(t.to):(t.cat+(t.sub?'／'+t.sub:''))+' · '+acct(t.from)+(t.jko?'（街口）':'');
   const dpre=o.date?t.date.slice(5).replace('-','/')+' ':'';
   const pkl=t.type==='expense'?pkLabel(t.pk):'';
-  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">女朋友 ${money(t.sp)}</span>`:'')+(t.oneoff?'<span class="tag w">一次性</span>':'');
+  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">女朋友 ${money(t.sp)}</span>`:'')+(t._src?`<span class="tag">原分類 ${esc(t._src)}</span>`:'')+(t._spOut?`<span class="tag">已扣女朋友 ${money(t._spOut)}</span>`:'')+(t.oneoff?'<span class="tag w">一次性</span>':'');
   return `<div class="tx" data-act="edit" data-id="${esc(t.id)}"><div class="l"><div class="t1">${esc(title)}</div><div class="t2">${esc(dpre+sub)}</div>${tags?`<div style="margin-top:2px">${tags}</div>`:''}</div>
   <div class="r"><div class="amt ${cls}">${sign}${t.est?'≈':''}${money(Math.abs(t.amount)).replace('−','')}</div><div class="t2">${b?'餘 '+money(b.v):''}</div></div></div>`;
 }
