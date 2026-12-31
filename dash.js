@@ -240,7 +240,7 @@ const COL={'飲食':'#4F7A5A','娛樂購物':'#9A7A28','居住':'#3E6A8A','交�
 const colOf=k=>COL[k]||'#8A929C';
 const monthsBetween=(a,b)=>(+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5)-+a.slice(5))+1;
 const lifeOf=(OK,m)=>OK.filter(t=>isLifeT(t)&&t.date.startsWith(m));
-const incomeOf=(OK,m)=>sumA(OK.filter(t=>t.type==='income'&&t.cat!=='墊款歸還'&&t.date.startsWith(m)));
+const incomeOf=(OK,m)=>sumA(OK.filter(t=>t.type==='income'&&t.cat!=='墊款歸還'&&incMonth(t)===m));
 const ymLabel=m=>m.slice(0,4)+'年'+(+m.slice(5))+'月';
 function budgetSheet(){
   const B=S.budget;

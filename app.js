@@ -19,6 +19,13 @@ const WD='日一二三四五六';
 const PCOL=['#4F7A5A','#3E6A8A','#A65445','#9A7A28','#75588A','#56616E','#2F7C78','#B8664F'];
 const INCC=['薪資','獎學金','家人給的','投資收益','墊款歸還','其他收入'];
 const FIXEDSUB=['水電瓦斯','保險','訂閱','房租'];
+const fixedOf=t=>t.fixed!=null?!!t.fixed:FIXEDSUB.includes(t.sub); // 固定支出：只存紀錄，依子分類自動判斷，畫面不再有勾選
+/* 算下個月收入：存在收入的 pk='next'（不用改試算表欄位）。日期與帳戶餘額不變，只影響儀表板的每月收入。
+   新的一筆沒手動改過（nx==null）時，25 號以後的「家人給的」自動勾。 */
+const nxAuto=(cat,date)=>cat==='家人給的'&&+String(date).slice(8)>=25;
+const nxOn=t=>t.nx!=null?t.nx:t.isNew?nxAuto(t.cat,t.date):t.pk==='next';
+const incMonth=t=>t.pk==='next'?shiftM(t.date.slice(0,7),1):t.date.slice(0,7);
+const nxLabel=d=>'算下個月收入（'+(+shiftM(d.slice(0,7),1).slice(5))+'月）';
 const BC=['飲食','居住','交通','娛樂購物','其他'];
 const DAILYC=['飲食','交通','其他'],ROLLC=['居住','娛樂購物'];
 
@@ -323,8 +330,8 @@ function txRow(t,o){
   const title=t.note||(dai?'代墊 '+who:shou?'收回 '+(who||'舊帳'):t.type==='transfer'?'轉帳':t.type==='adjust'?'餘額調整':t.cat);
   const sub=t.type==='adjust'?'餘額調整 · '+acct(t.from):dai?'代墊 '+who+' · '+acct(t.from)+' → '+acct(t.to):shou?'收回 '+(who||'舊帳')+' · '+acct(t.from)+' → '+acct(t.to):t.type==='transfer'?acct(t.from)+' → '+acct(t.to):t.type==='income'?(t.cat||'收入')+' · '+acct(t.to):(t.cat+(t.sub?'／'+t.sub:''))+' · '+acct(t.from)+(t.jko?'（街口）':'');
   const dpre=o.date?t.date.slice(5).replace('-','/')+' ':'';
-  const pkl=t.type==='expense'?pkLabel(t.pk):'';
-  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">女朋友 ${money(t.sp)}</span>`:'')+(t._src?`<span class="tag">原分類 ${esc(t._src)}</span>`:'')+(t._spOut?`<span class="tag">已扣女朋友 ${money(t._spOut)}</span>`:'')+(t.oneoff?'<span class="tag w">一次性</span>':'');
+  const pkl=t.type==='expense'?pkLabel(t.pk):t.type==='income'&&t.pk==='next'?'算 '+(+incMonth(t).slice(5))+'月收入':'';
+  const tags=(pkl?`<span class="tag">${esc(pkl)}</span>`:'')+(t.sp?`<span class="tag w">女朋友 ${money(t.sp)}</span>`:'')+(t._src?`<span class="tag">原分類 ${esc(t._src)}</span>`:'')+(t._spOut?`<span class="tag">已扣女朋友 ${money(t._spOut)}</span>`:'');
   return `<div class="tx" data-act="edit" data-id="${esc(t.id)}"><div class="l"><div class="t1">${esc(title)}</div><div class="t2">${esc(dpre+sub)}</div>${tags?`<div style="margin-top:2px">${tags}</div>`:''}</div>
   <div class="r"><div class="amt ${cls}">${sign}${t.est?'≈':''}${money(Math.abs(t.amount)).replace('−','')}</div><div class="t2">${b?'餘 '+money(b.v):''}</div></div></div>`;
 }
@@ -725,7 +732,7 @@ function saveWithOthers(t){
   if(own<0){toast('別人的份加起來不能超過 '+money(tot));return}
   addPeople(R.map(p=>p.n));
   const recs=[];
-  if(own>0)recs.push(mkT({date:t.date,amount:own,type:'expense',from:t.from,to:'',cat:t.cat,sub:t.sub,fixed:!!t.fixed,est:!!t.est,jko:!!t.jko,sp:t.sp?Math.min(t.sp,own):0,oneoff:!!t.oneoff,pk:t.pk||'',note:t.note,source:t.source||'手動',ts:Date.now()}));
+  if(own>0)recs.push(mkT({date:t.date,amount:own,type:'expense',from:t.from,to:'',cat:t.cat,sub:t.sub,fixed:fixedOf(t),est:!!t.est,jko:!!t.jko,sp:t.sp?Math.min(t.sp,own):0,oneoff:!!t.oneoff,pk:t.pk||'',note:t.note,source:t.source||'手動',ts:Date.now()}));
   R.forEach((p,i)=>recs.push(mkT({type:'transfer',from:t.from,to:'recv',cat:'代墊',sub:p.n,note:t.note,date:t.date,amount:p.a,source:t.source||'手動',ts:Date.now()+1+i})));
   recs.forEach(r=>S.txs.push(r));
   const oth=R.map(p=>p.n+' '+money(p.a)).join('、');
@@ -746,7 +753,7 @@ function enChips(type,cat,sub){
 }
 function renderEntry(){
   const t=window._ed,A=S.accounts.map(a=>[a.id,a.name]),C=Object.keys(S.cats).map(c=>[c,c]);
-  const fixedOn=t.fixed!=null?!!t.fixed:FIXEDSUB.includes(t.sub),dai=t.type==='dai',shou=t.type==='shou',std=!dai&&!shou;
+  const dai=t.type==='dai',shou=t.type==='shou',std=!dai&&!shou;
   const title=t.isNew?(dai?'代墊':shou?'收回':'記一筆'):'修改';
   const conv=(!t.isNew&&t.id)?(t.type==='expense'&&t.cat==='墊款'?`<button class="btn" style="width:100%;margin-top:10px" data-act="split" data-id="${esc(t.id)}">${ic('users-three')} 拆成代墊（分給每個人）</button>`:t.type==='income'&&t.cat==='墊款歸還'?`<button class="btn" style="width:100%;margin-top:10px" data-act="tocol" data-id="${esc(t.id)}">${ic('arrow-u-down-left')} 改成收回（記到某個人）</button>`:''):'';
   openSheet(`<div class="row sp" style="flex-wrap:nowrap"><b style="font-size:18px">${title}</b><button class="btn sm" data-act="close">取消</button></div>
@@ -757,14 +764,14 @@ function renderEntry(){
   ${dai?daiBody(t):shou?shouBody(t):`<div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ed">日期</label><input id="ed" type="date" value="${esc(t.date)}"></div><div style="flex:1"><label>金額</label><button class="btn amtb" data-act="epad" aria-label="修改金額"><b class="amt">${money(Number(t.amount)||0)}</b>${ic('pencil-simple')}</button></div></div>`}
   ${std&&t.type!=='income'?`<label for="ef">${t.type==='transfer'?'從':'付款帳戶'}</label><select id="ef">${opts(A,t.from)}</select>`:''}
   ${std&&t.type!=='expense'?`<label for="et">${t.type==='transfer'?'到':'入帳帳戶'}</label><select id="et">${opts(A,t.to)}</select>`:''}
-  ${t.type==='income'?`<label for="eic">收入類別</label><select id="eic">${opts(INCC.map(c=>[c,c]),INCC.includes(t.cat)?t.cat:'薪資')}</select>`:''}
+  ${t.type==='income'?`<label for="eic">收入類別</label><select id="eic">${opts(INCC.map(c=>[c,c]),INCC.includes(t.cat)?t.cat:'薪資')}</select>
+  <label class="row" style="margin-top:12px"><input id="enx" type="checkbox"${nxOn(t)?' checked':''}> <span id="enxl">${nxLabel(t.date)}</span></label>
+  <div class="mute">日期和帳戶餘額不變，只有儀表板的收入改算到下個月。</div>`:''}
   ${t.type==='expense'?`<div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="ec">分類</label><select id="ec" data-act="ecat">${opts(C,t.cat)}</select></div><div style="flex:1"><label for="es">子分類</label><select id="es">${subOpts(t.cat,t.sub)}</select></div></div>
   <label class="row" style="margin-top:12px"><input id="ej" type="checkbox"${t.jko?' checked':''}> 經由街口付款</label>
   <label class="row" style="margin-top:6px"><input id="esp" type="checkbox"${t.sp?' checked':''}> 花在女朋友身上（算進娛樂購物）</label>
   <div id="spbox" style="display:${t.sp?'block':'none'}"><label for="espa">花在女朋友身上的金額（預設同價，可改）</label><input id="espa" type="number" inputmode="numeric" value="${esc(t.sp||'')}"></div>
   <label>口袋（預備金、專款的支出不算每月預算）</label>${pkChips(t.pk||'','epk','epkc')}
-  <label class="row" style="margin-top:6px"><input id="eo" type="checkbox"${t.oneoff?' checked':''}> 一次性</label>
-  <label class="row" style="margin-top:6px"><input id="efx" type="checkbox"${fixedOn?' checked':''}> 固定支出</label>
   <label class="row" style="margin-top:6px"><input id="eest" type="checkbox"${t.est?' checked':''}> 金額是估計的（補記總額）</label>${t.isNew?othBody(t):''}`:''}
   <label for="en">備註</label><input id="en" value="${esc(t.note)}" placeholder="品項、店家"><div id="enchips">${enChips(t.type,t.cat,t.sub)}</div>
   <button class="btn pri" style="width:100%;margin-top:14px;min-height:50px" data-act="esave">儲存</button>
@@ -777,7 +784,7 @@ function readEntry(){
   t.date=g('ed').value||today();t.note=g('en').value;
   if(g('ef'))t.from=g('ef').value;if(g('et'))t.to=g('et').value;
   if(g('ec'))t.cat=g('ec').value;if(g('eic'))t.cat=g('eic').value;if(g('es'))t.sub=g('es').value;if(g('ej'))t.jko=g('ej').checked;
-  if(g('eest'))t.est=g('eest').checked;if(g('eo'))t.oneoff=g('eo').checked;if(g('efx'))t.fixed=g('efx').checked;
+  if(g('eest'))t.est=g('eest').checked;
   if(g('esp'))t.sp=g('esp').checked?(Number(g('espa').value)||Number(t.amount)||0):0;
   if(g('epp'))t.person=g('epp').value;
   if(g('eoth')){t.oth=g('eoth').checked;readOthRows(t)}
@@ -836,7 +843,7 @@ function saveEntry(){
   if(!t.amount){toast('先輸入金額');return}
   if(t.type==='transfer'&&t.from===t.to){toast('轉出和轉入不能是同一個帳戶');return}
   if(t.isNew&&t.type==='expense'&&t.oth)return saveWithOthers(t);
-  const rec={id:t.id||uid(),date:t.date,amount:t.amount,type:t.type,from:t.type==='income'?'':t.from,to:t.type==='expense'?'':t.to,cat:(t.type==='expense'||t.type==='income')?t.cat:'',sub:t.type==='expense'?t.sub:'',fixed:t.type==='expense'&&!!t.fixed,est:!!t.est,jko:t.type==='expense'&&!!t.jko,sp:t.type==='expense'?(t.sp||0):0,oneoff:t.type==='expense'&&!!t.oneoff,pk:t.type==='expense'?(t.pk||''):'',note:t.note,source:t.isNew?'手動':t.source,status:'ok'};
+  const rec={id:t.id||uid(),date:t.date,amount:t.amount,type:t.type,from:t.type==='income'?'':t.from,to:t.type==='expense'?'':t.to,cat:(t.type==='expense'||t.type==='income')?t.cat:'',sub:t.type==='expense'?t.sub:'',fixed:t.type==='expense'&&fixedOf(t),est:!!t.est,jko:t.type==='expense'&&!!t.jko,sp:t.type==='expense'?(t.sp||0):0,oneoff:t.type==='expense'&&!!t.oneoff,pk:t.type==='expense'?(t.pk||''):t.type==='income'&&nxOn(t)?'next':'',note:t.note,source:t.isNew?'手動':t.source,status:'ok'};
   if(t.isNew){
     rec.ts=Date.now();S.txs.push(rec);
     afterAdd(rec,t.type==='income'?'已記 +'+money(t.amount):t.type==='transfer'?'已記轉帳 '+money(t.amount):'已記 −'+money(t.amount));
@@ -1260,6 +1267,7 @@ document.addEventListener('click',e=>{
     else{
       if(t.from==='recv')t.from=v==='transfer'?'taishin':'cash';
       if(t.to==='recv')t.to=v==='transfer'?'cash':'taishin';
+      if(v!=='income'&&t.pk==='next')t.pk='';
       if(v==='income'){if(!INCC.includes(t.cat))t.cat='薪資'}
       else if(v==='expense'&&(INCC.includes(t.cat)||t.cat==='代墊'||t.cat==='收回'||!S.cats[t.cat]))t.cat='飲食';
       if(v==='expense'&&!(S.cats[t.cat]||[]).includes(t.sub))t.sub='';
@@ -1340,7 +1348,9 @@ document.addEventListener('change',e=>{
   if(t.id==='qsp'){Q1.sp=t.checked;const b=g('qspbox');if(b)b.style.display=t.checked?'flex':'none'}
   else if(t.dataset.act==='ecat'){readEntry();window._ed.sub='';window._ed.fixed=null;renderEntry()}
   else if(t.id==='epp'){readEntry();const e=window._ed;e.sel=[];if(e.amtAuto){const R=recvInfo(),p=e.person===''?null:R.per.get(e.person);e.amount=Math.max(0,Math.round(e.person===''?R.old:(p?p.out:0)))}renderEntry()}
-  else if(t.id==='es'){const c=g('efx');if(c)c.checked=FIXEDSUB.includes(t.value);const ch=g('enchips');if(ch&&g('ec'))ch.innerHTML=enChips(window._ed.type,g('ec').value,t.value)}
+  else if(t.id==='es'){window._ed.fixed=null;const ch=g('enchips');if(ch&&g('ec'))ch.innerHTML=enChips(window._ed.type,g('ec').value,t.value)}
+  else if(t.id==='enx')window._ed.nx=t.checked;
+  else if((t.id==='ed'||t.id==='eic')&&g('enx')){const e=window._ed,d=g('ed').value||today();if(e.isNew&&e.nx==null)g('enx').checked=nxAuto(g('eic').value,d);g('enxl').textContent=nxLabel(d)}
   else if(t.id==='qoth'){Q1.oth=t.checked;const b=g('qgo'),direct=Q1.p.note&&!t.checked;b.dataset.act=direct?'qsave':'qnext';b.textContent=direct?'儲存':'下一步，填備註'}
   else if(t.classList.contains('eck')||t.id==='eall')shouPick(t)
   else if(t.dataset.act==='pcat'){g('ps').innerHTML=subOpts(t.value,'')}
